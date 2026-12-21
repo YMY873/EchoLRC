@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.20)
 project(EchoLRC VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -17,6 +17,11 @@ option(ECHOLRC_BUILD_GUI "Build the Qt desktop GUI" ON)
 option(ECHOLRC_ANDROID_SHARED "Build libasrcore as shared library for Android JNI" OFF)
 
 set(ECHOLRC_THIRD_PARTY "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+
+# Windows 10+ 目标版本：ggml 的线程 QoS API 需要较新的 SDK 声明（MinGW 13 默认头文件版本较旧）
+if(WIN32)
+  add_compile_definitions(_WIN32_WINNT=0x0A00 WINVER=0x0A00)
+endif()
 
 # ---------------------------------------------------------------- 第三方依赖（源码内嵌，离线可用）
 set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -129,7 +134,7 @@ endif()
 
 # ---------------------------------------------------------------- Qt 桌面 GUI
 if(ECHOLRC_BUILD_GUI AND NOT ANDROID)
-  find_package(Qt6 6.5 QUIET COMPONENTS Widgets)
+  find_package(Qt6 6.5 QUIET COMPONENTS Widgets Multimedia)
   if(Qt6_FOUND)
     set(CMAKE_AUTOMOC ON)
     set(CMAKE_AUTORCC ON)

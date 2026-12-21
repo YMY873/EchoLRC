@@ -13,6 +13,7 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#include <share.h>
 #include <sys/stat.h>
 #else
 #include <fcntl.h>
@@ -82,7 +83,11 @@ public:
     Utf8FileStream(const std::string &path, bool allowWrite) {
 #ifdef _WIN32
         int flags = allowWrite ? (_O_RDWR | _O_CREAT | _O_BINARY) : (_O_RDONLY | _O_BINARY);
+#ifdef __MINGW32__
+        fd_ = ::_sopen(path.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+#else
         _sopen_s(&fd_, path.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+#endif
 #else
         fd_ = ::open(path.c_str(), allowWrite ? (O_RDWR | O_CREAT) : O_RDONLY, 0644);
 #endif
