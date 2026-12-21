@@ -55,7 +55,7 @@ contents:
     dst: /usr/bin/echolrc-cli
     file_info:
       mode: 0755
-  - src: {stage}/usr/bin/echolrc
+  - src: /usr/bin/echolrc-cli
     dst: /usr/bin/echolrc
     type: symlink
   - src: {stage}/usr/share/echolrc/models/ggml-tiny-q5_1.bin
@@ -125,7 +125,7 @@ def stage_tree(stage: Path, cli: Path, models: Path) -> None:
     shutil.copy2(ROOT / "README.zh-CN.md", stage / "usr/share/doc/echolrc/README.md")
     shutil.copy2(ROOT / "THIRD_PARTY_NOTICES.md", stage / "usr/share/doc/echolrc/THIRD_PARTY_NOTICES.md")
     shutil.copy2(ROOT / "LICENSE", stage / "usr/share/doc/echolrc/LICENSE")
-    (stage / "usr/share/doc/echolrc/copyright").write_text(
+    (stage / "usr/share/doc/echolrc/copyright").write_bytes((
         "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n"
         f"Upstream-Name: {PKG_NAME}\nSource: {HOMEPAGE}\n\n"
         "Files: *\nCopyright: 2026 lymemm\nLicense: GPL-3.0-or-later\n"
@@ -133,9 +133,7 @@ def stage_tree(stage: Path, cli: Path, models: Path) -> None:
         " can be found in /usr/share/common-licenses/GPL-3.\n\n"
         "Files: third_party/*\nCopyright: whisper.cpp, TagLib, utfcpp, nlohmann/json authors\n"
         "License: MIT / MPL-2.0 / LGPL-2.1 / Boost-1.0\n"
-        " See /usr/share/doc/echolrc/THIRD_PARTY_NOTICES.md for details.\n",
-        encoding="utf-8",
-    )
+        " See /usr/share/doc/echolrc/THIRD_PARTY_NOTICES.md for details.\n").replace("\r\n","\n").encode("utf-8"))
 
 
 def main() -> int:
@@ -156,7 +154,8 @@ def main() -> int:
     scripts_dir = work / "scripts"
     scripts_dir.mkdir()
     postinstall = scripts_dir / "postinstall.sh"
-    postinstall.write_text(POSTINSTALL, encoding="utf-8")
+    # 必须保持 LF 换行：Windows 上 write_text 会写出 CRLF，导致 Linux 无法解析 #!/bin/sh
+    postinstall.write_bytes(POSTINSTALL.replace("\r\n", "\n").encode("utf-8"))
     os.chmod(postinstall, 0o755)
 
     # nFPM 在 Windows 打包 RPM 时需要可写的 TEMP（默认用户 TEMP 可能被沙箱拒绝）

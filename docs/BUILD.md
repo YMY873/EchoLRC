@@ -504,7 +504,7 @@ $aapt = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0\aapt.exe"
 
 ### 6.6 本次实际测试结论（与未验证项）
 
-见 README 的「测试与验证状态」章节。摘要：单元测试全过；真实 whisper.cpp 对中文 MP3、英文 M4A 识别通过；MP3 USLT/SYLT 写入读回通过；Windows GUI 渲染截图通过（像素分析而非人工视觉）；Windows NSIS 安装包编译成功、结构存在；APK 构建并通过 aapt/signer 静态检查；Linux x86_64/ARM64 ELF 与 deb/rpm 构建并做了结构校验。未做：真实 Linux 上的运行/安装、Windows 安装器完整安装/卸载的自动化（本机沙箱静默安装挂起）、Android 真机/模拟器运行、sherpa/faster-whisper 实际推理、人声分离实际执行、Linux GUI 编译运行。
+见 README 的「测试与验证状态」章节。摘要：单元测试全过；真实 whisper.cpp 对中文 MP3、英文 M4A 识别通过（Windows 单文件与批量 7/7）；MP3 USLT/SYLT 写入读回通过；Windows GUI 渲染截图通过（像素分析而非人工视觉）；Windows NSIS 安装包编译成功、结构存在；APK 构建并通过 aapt/signer 静态检查；Linux x86_64/ARM64 ELF 与 deb/rpm 构建并做了结构校验。**真实 Debian 13 x86_64 虚拟机（SSH）**：`sudo dpkg -i echolrc_0.4.0_amd64.deb` 成功、`echolrc doctor`、中文 MP3 单文件（2 段）、显式 zh/en、`batch` 混合 MP3/FLAC/M4A 且 `--language auto` 3/3、`lrc`、`config set/show`、`--embed`+`inspect`（USLT+SYLT、`.bak`）、`apt remove` 卸载与重装均通过。发布前修复了 3 个缺陷（`onWhisperAbort` 误用 `std::function::operator bool` 致批量/GUI 报 -6；whisper `detect_language=true` 是仅检测语义；deb `postinst` CRLF 与绝对符号链接），并重编 Windows GUI/CLI/安装包、Android APK（含修复后的 `libasrcore.so`）。未做：Windows 安装器完整安装/卸载的自动化（本机沙箱静默安装挂起）、ARM64 Linux 包与 RPM 在对应发行版实机安装、Android 真机/模拟器运行、sherpa/faster-whisper 实际推理、人声分离实际执行、Linux GUI 编译运行。
 
 ---
 
@@ -591,6 +591,9 @@ Get-ChildItem dist -Recurse -File -Include *.exe,*.deb,*.rpm,*.apk |
 | 模型导入后 `models` 看不到 | `--dir` 与默认模型目录不一致 | 用同一 `--dir`；或 `--model` 显式路径；检查是否被导入到 `config.json` 的 modelDir |
 | `echolrc engines` 显示 sherpa/faster-whisper 未配置 | 未设置外部适配器环境变量 | 设置 `ECHOLRC_SHERPA_CMD` / `ECHOLRC_FASTER_WHISPER_CMD`，按 docs/ENGINES.md 实现本地程序 |
 | Zig 报 `unable to open global cache directory ... AccessDenied` / `unable to make temporary file: Permission denied` | 默认缓存/临时目录不可写 | 设置 `ZIG_GLOBAL_CACHE_DIR`、`ZIG_LOCAL_CACHE_DIR`、`TEMP`、`TMP`、`TMPDIR` 到可写路径（见 §2.5） |
+| 队列/批量或 GUI 识别报 `whisper.cpp 推理失败（错误码 -6）`，`whisper_full_with_state: failed to encode` | `onWhisperAbort` 曾写成 `*st->cancel`（`std::function::operator bool` 恒真）导致非空取消回调总请求中止 | 已修为 `(*st->cancel)()`；使用修复后的源码重新编译 `libasrcore` 与 GUI/CLI/APK |
+| `--language auto` 报「失败错误码 0」或识别 0 段 | whisper.cpp 的 `detect_language=true` 表示“只检测语言后返回”，不是“启用自动检测” | `language="auto"` 与 `detect_language=false`；仓库 `runWhisperEngine` 已修正，并内置 auto 检测失败重载 context 后以 zh 重试的保护 |
+| Debian `dpkg -i` 报 `post-installation 脚本 ... 没有那个文件或目录` | Windows 上生成的 `postinst` 为 CRLF，Linux 无法解析 `#!/bin/sh\r` | 打包脚本已改用 LF 字节写入；deb 中符号链接用包内相对目标（`/usr/bin/echolrc -> echolrc-cli`） |
 | ARM64 Zig 构建 ld.lld `duplicate symbol: ggml_gemm_*` | ggml ARM repack 与通用 repack 同时在 Zig aarch64 下启用 | 加 `-DGGML_CPU_REPACK=OFF` 重新配置一个新构建目录（清理旧 `CMakeCache.txt`） |
 | `gradlew.bat` 报 `'...\android\' is not recognized` / `无法访问 jarfile ...gradle-wrapper.jar` | 仓库路径中的中文、`&`、空格被 cmd 解析 | 复制 `android/` 到 ASCII 路径（如 `E:\android_build`）再 `gradlew.bat -p E:\android_build assembleDebug` |
 | Gradle `Could not resolve androidx.compose.runtime:runtime-annotation:1.9.0`（`--offline`） | 离线缓存缺传递依赖 | 去掉 `--offline`，或配置代理后在线解析一次；或引入不需要该依赖的更低 `androidx.activity` 版本（当前用 1.12.4） |

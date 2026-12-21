@@ -7,7 +7,7 @@
 | 要求 | 状态 | 实现位置 / 说明 |
 |---|---|---|
 | 100% 本地离线，无云接口/账号/埋点/远程控制/内容过滤 | ✅ | 全代码无网络调用；Android 无 INTERNET 权限（aapt 验证）；无任何过滤/审核逻辑 |
-| 桌面 Windows x64、Linux x64/ARM64 | ✅/⚠️ | Windows GUI+CLI 实测；Linux x64/ARM64 CLI 交叉编译并打 deb/rpm（未在 Linux 运行验证）；Linux GUI 源码就绪未实测 |
+| 桌面 Windows x64、Linux x64/ARM64 | ✅/⚠️ | Windows GUI+CLI 实测；Linux x64/ARM64 CLI 交叉编译并打 deb/rpm；x86_64 deb 在真实 Debian 13 虚拟机安装并实测 doctor/单文件/批量/标签/转换/配置（ARM64 与 RPM 未在实机运行）；Linux GUI 源码就绪未实测 |
 | Android arm64-v8a，手机/平板 | ⚠️ | APK 构建并通过静态校验（arm64-v8a，minSdk 26，targetSdk 36）；未在真机/模拟器验证；布局用 dp/weight/ScrollView 适配多尺寸 |
 | 零联网默认无网络权限 | ✅ | AndroidManifest 无 INTERNET；C++/Java 无 socket/HTTP 代码 |
 | ASR/模型/开关用户手动选择，无强制默认/后台更新 | ✅ | 引擎/模型/语言下拉框；无自动切换/更新；未选模型时开始前提示 |
@@ -103,7 +103,7 @@
 | Windows MSVC/MinGW、x64 | ✅ | MSVC 14.44 + MinGW 13.1 均构建成功 |
 | N 卡 CUDA（faster-whisper） | ⚠️ | 外部适配器示例（device="auto"）；未测试 CUDA |
 | whisper.cpp CPU/Vulkan | ✅/⚠️ | CPU 实测；Vulkan 开关未实测 |
-| Linux GCC+CMake，x64/ARM64 | ⚠️ | Zig 交叉构建 CLI；源生 GCC 步骤给出，未在本机原生 Linux 运行 |
+| Linux GCC+CMake，x64/ARM64 | ⚠️→✅ x64 / ⚠️ ARM64 | Zig 交叉构建 CLI；x86_64 版本在 Debian 13（GCC 实际运行，非在该机编译）实测安装与功能；ARM64 仅 ELF/包结构校验 |
 | Linux 全引擎兼容 | ⚠️ | whisper.cpp 静态编译进 ELF；外部适配器为平台无关的 shell 调用（Linux `sh -c`）；未在 Linux 实测 |
 | Android Java UI + JNI、arm64-v8a | ✅ | 构建通过、静态校验 |
 | Android 前台 Service 常驻批量 | ✅ | RecognizeService + 通知；未在真机验证 |
@@ -141,4 +141,4 @@
 | Android 后台限制 | 前台服务+常驻通知；未在真机验证系统内存清理 |
 | 安装包体积过大 | 模型独立外置可选装；Windows 安装包 94.6 MB 因捆绑 FFmpeg ~185 MB 原始/压缩；Linux 每包约 36 MB 含 30.7MB tiny 模型（作为独立组件可后续拆分） |
 | 量化模型精度损耗 | 多档位模型分级；建议用户选择 |
-| 未完成：真机运行验证、Linux 实机安装、Windows 安装器自动验证 | 在 README/PACKAGING 中如实列出，不掩盖 |
+| 未完成：Android 真机运行验证、ARM64 Linux/RPM 实机安装、Windows 安装器自动验证、Linux GUI | 在 README/PACKAGING 中如实列出，不掩盖；x86_64 deb 已在 Debian 虚拟机实测 |

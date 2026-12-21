@@ -130,7 +130,7 @@ echolrc --version
 sudo dnf remove echolrc
 ```
 
-本机为 Windows，**未在真实 Linux 上执行安装/运行**；只做了上述静态结构校验。Linux 版目前仅提供 CLI；GUI 源码可编译但未实测。IPC 无需显示环境即可启动（CLI 不依赖 X11/Wayland）。
+**实测（Debian 13 trixie x86_64，4 vCPU / 2 GB，SSH）**：最终 amd64 deb `dpkg -i` 安装成功、`echolrc doctor` 正常；中文 MP3 识别 2 段输出 LRC/SRT/VTT/TXT；显式 `--language zh`/`en` 单文件；`batch` 混合 MP3/FLAC/M4A 且 `--language auto` 自动检测中/英文 3/3，嵌套子目录输出 LRC+SRT；`--embed` 一条命令写 USLT+SYLT 并生成 `.bak`，`inspect` 回读 2 句正确；`lrc` 转换、`config set/show`、`apt remove` 卸载与重新安装均通过。首次安装曾因 `postinst` CRLF（dpkg 报没有那个文件或目录）和 symlink 指向构建机路径失败，现脚本已改为 LF 字节写入与相对目标 `/usr/bin/echolrc-cli`。ARM64 deb、x86_64/aarch64 RPM 仅作结构/ELF 校验，未在对应发行版实机安装。Linux 版目前仅提供 CLI；GUI 源码可编译但未实测。
 
 ## 3. Android APK
 
@@ -142,7 +142,7 @@ sudo dnf remove echolrc
 - 输出 `app/build/outputs/apk/debug/app-debug.apk`，复制为 `dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk`。
 - 签名：当前 debug key（自动生成在 `%USERPROFILE%\.android\debug.keystore`）；发布请用自有 release keystore（见 ANDROID_BUILD.md §5）。
 - 验证：`aapt dump badging`、`aapt dump permissions`（无 INTERNET）、`apksigner verify`、`unzip -l`（4 个 `.so` + 模型）。
-- 已知：在 `%LOCALAPPDATA%\Android\Sdk` 的 AVD 是 x86_64，APK 为 arm64-v8a，无法在该模拟器安装；真机 arm64 或新建 arm64 镜像的 AVD 才能运行。本机未在 Android 设备验证运行。
+- 已知：在 `%LOCALAPPDATA%\Android\Sdk` 的 AVD 是 x86_64，APK 为 arm64-v8a，无法在该模拟器安装；真机 arm64 或新建 arm64 镜像的 AVD 才能运行。本机未在 Android 设备验证运行。最终 APK 约 61 MB（含完整调试信息）；发布前请换 release keystore 与 release 构建。
 
 ## 4. 校验和
 

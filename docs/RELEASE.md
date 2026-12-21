@@ -20,7 +20,7 @@ git push origin main --tags
 
 `dist/` 不提交源码树，作为 GitHub Release 资产上传。
 
-## 2. GitHub 仓库与 Release（已完成，2026-12-22）
+## 2. GitHub 仓库与 Release（已完成，2026-12-22；v0.4.0 资产已更新到修复后构建）
 
 - 公开仓库：https://github.com/lymemm/EchoLRC （默认分支 `main`，4 个阶段提交，标签 `v0.4.0-src` 与 `v0.4.0`）
 - Release：https://github.com/lymemm/EchoLRC/releases/tag/v0.4.0 （非 draft、非 prerelease，7 个资产：Windows setup、4 个 Linux 包、APK、SHA256SUMS.txt）
@@ -49,6 +49,8 @@ gh release create v0.4.0 --repo lymemm/EchoLRC --title "EchoLRC v0.4.0 — 纯�
 或网页：Repository → Releases → Draft a new release → Choose tag `v0.4.0` → Attach binaries。
 
 验证：`git ls-remote https://github.com/lymemm/EchoLRC.git`、打开仓库页面确认中英文 README 渲染与 Release 资产齐全。
+
+> 发布后实测于真实 Debian 13 x86_64 虚拟机（SSH）：`dpkg -i echolrc_0.4.0_amd64.deb` 安装、doctor、中文 MP3 单文件、显式 zh/en、auto 批量（MP3/FLAC/M4A 3/3）、LRC 转换、配置、`--embed` + `inspect` USLT+SYLT、`.bak`、apt remove 卸载并重装均通过。安装时发现并修复了 3 个发布前缺陷（abort 回调误用 operator bool 使批量/GUI 报 -6；whisper detect_language 语义错误；deb postinst CRLF 与 symlink 绝对路径），随后重打包、重编 GUI/CLI/APK 并更新 Release 资产；SHA-256 见 `dist/SHA256SUMS.txt`。
 ## 3. 自动化 CI（`.github/workflows/build.yml`）
 
 仓库附带 CI 工作流示例（已推送到 GitHub，但本机未触发运行）：Ubuntu 任务原生编译 Linux x86_64 CLI 并调用 nFPM 生成 deb/rpm；Windows 任务用 MSVC 构建核心并安装 Qt/NSIS 构建安装包；Android 任务安装 SDK/NDK、构建 JNI 库与 APK。上传 artifacts 到工作流，供后续扩展为按标签自动发布。首次运行需根据 runner 镜像调整软件版本/路径。

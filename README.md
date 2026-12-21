@@ -296,18 +296,18 @@ Actually exercised on the build machine:
 | Check | Result |
 |---|---|
 | Core unit tests (`echolrc-tests`) — time formats, LRC round-trips, editing, normalisation, model tiers, config, import, export, diagnostics | ✅ all assertions pass ("全部单元测试通过") |
-| Real whisper.cpp inference (Windows MSVC build + ggml-tiny-q5_1.bin) | ✅ Chinese MP3 4.85 s → 2 segments 「今天天氣很好」「我們一起去公園散步吧」; English M4A 9.35 s → 1 segment; MP3 embeds verified |
+| Real whisper.cpp inference (Windows MSVC build + ggml-tiny-q5_1.bin) | ✅ Chinese MP3 4.85 s → 2 segments 「今天天氣很好」「我們一起去公園散步吧」; English M4A 9.35 s → 1 segment; **batch mode 7/7 files succeeded**; after the abort-callback fix the same holds on Debian 13 |
 | MP3 ID3v2 USLT + SYLT write/read | ✅ `embed` then `inspect`: USLT full LRC + SYLT 2 lines with timings; `.bak` created |
 | Windows GUI rendering | ✅ `--screenshot docs/screenshots/gui-main.png` at 1420×880; pixel analysis shows content in every band (task list, highlights, timeline blocks with ~32k blue pixels). No vision model was available for human-style aesthetic review |
 | Windows installer | ✅ NSIS 3.11 built a 94.6 MB setup. ⚠️ silent-install verification hung in this sandbox (installer process did not exit within 25 s / 180 s), so install→run→uninstall was **not** fully automated here; double-click testing on a normal desktop is recommended |
-| Android APK | ✅ Gradle 9.8.1 + AGP 9.4.1, compileSdk 37, NDK r27: `app-debug.apk` 53.3 MB; `aapt dump badging` shows arm64-v8a, no network permission; APK contains 4 `.so` files and the tiny model; `apksigner verify` passes (debug key) |
-| Linux x86_64 ELF | ✅ Zig cross-compiled, ELF64 x86_64, max GLIBC symbol 2.27 |
+| Android APK | ✅ Gradle 9.8.1 + AGP 9.4.1, compileSdk 37, NDK r27: `app-debug.apk` ~61 MB (with debug symbols); `aapt dump badging` shows arm64-v8a, no network permission; APK contains 4 `.so` files and the tiny model; `apksigner verify` passes (debug key) |
+| Linux x86_64 ELF | ✅ Zig cross-compiled, ELF64 x86_64, max GLIBC symbol 2.27; **installed and run in a real Debian 13 (trixie) x86_64 VM** |
 | Linux ARM64 ELF | ✅ Zig cross-compiled with `-DGGML_CPU_REPACK=OFF`, ELF64 AArch64 (machine 183) |
-| Linux deb/rpm | ✅ 4 packages built; deb ar members/control/files parsed (amd64/arm64, Depends: ffmpeg, postinst, `/usr/bin/echolrc-cli`, symlink `/usr/bin/echolrc`, model, docs); rpm lead/header valid and arch strings present. ⚠️ not installed on a real Linux system (no WSL/Docker on the host; VMware guest needs a password) |
+| Linux deb/rpm | ✅ 4 packages built; deb ar members/control/files parsed (amd64/arm64, Depends: ffmpeg, postinst, `/usr/bin/echolrc-cli`, symlink `/usr/bin/echolrc`, model, docs); rpm lead/header valid and arch strings present. ✅ **`sudo dpkg -i echolrc_0.4.0_amd64.deb` on Debian 13 succeeded**; `echolrc doctor`, Chinese MP3 and explicit zh/en transcription, `batch` with mixed MP3/FLAC/M4A (`--language auto`, 3/3, nested output, LRC+SRT), `lrc` conversion, `config set/show`, `embed` + `inspect` (USLT+SYLT, `.bak`) all passed on the VM. ⚠️ ARM64 packages and RPMs were not run on matching machines |
 
 Not done / not exercised:
 
-- Running Linux CLI/GUI or installing the deb/rpm on real Linux.
+- Running Linux GUI, ARM64 Linux packages, or releasing the RPMs on a real RPM-based system (only the x86_64 deb was installed/run on a real Debian VM).
 - Fully automated Windows installer install/uninstall flow (see above).
 - Android on a real device/emulator (the host has an x86_64 AVD image but `avdmanager` rejected the bundled JDK and the app is arm64-only).
 - Real sherpa-onnx / faster-whisper inference (only the adapter protocol and availability display exist).
@@ -318,7 +318,7 @@ Not done / not exercised:
 
 - Windows: `packaging/windows/installer.nsi` (NSIS MUI2) → `dist/EchoLRC-0.4.0-win64-setup.exe` (copy also kept in `dist-win/` during staging).
 - Linux: `scripts/linux/build_packages.py` → `dist/linux/echolrc_0.4.0_amd64.deb`, `echolrc_0.4.0_arm64.deb`, `echolrc-0.4.0-1.x86_64.rpm`, `echolrc-0.4.0-1.aarch64.rpm`, `SHA256SUMS-linux.txt`.
-- Android: `dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk` (debug signed; use your own release keystore before publishing).
+- Android: `dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk` (~61 MB, debug signed; use your own release keystore before publishing).
 - Checksums: `dist/SHA256SUMS.txt`.
 - Git tags: `v0.4.0-src` (core stage) and `v0.4.0` (full delivery). Release notes: [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md). CI examples: `.github/workflows/`.
 - Published: [github.com/lymemm/EchoLRC](https://github.com/lymemm/EchoLRC) and [Release v0.4.0](https://github.com/lymemm/EchoLRC/releases/tag/v0.4.0) with all six packages and `SHA256SUMS.txt` attached.
@@ -357,6 +357,7 @@ Not done / not exercised:
 - Linux deliverables are CLI-only for now; the Qt GUI should build on Linux but hasn't been validated.
 - Windows bundled FFmpeg is a GPL shared build (from BtbN); replace it with your own LGPL build if needed.
 - Android build is debug-signed and debuggable; use a release keystore before distributing.
+- Fixed before release: the whisper abort callback mistakenly tested `std::function::operator bool` instead of calling the callback, which made all GUI/batch queues fail with `-6`; `whisper_full`'s `detect_language` is detect-only and must stay `false` for normal auto language handling; deb `postinst` must use LF and the `echolrc` symlink must be package-relative. Details: [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).
 - Not tested on real phones/tablets or a real Linux desktop.
 - Model quality: tiny can output traditional Chinese or miss sentences; import larger models and proofread.
 

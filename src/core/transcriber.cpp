@@ -1,4 +1,4 @@
-﻿// 语音识别管线：FFmpeg 标准化 → 可选人声分离/降噪 → 分块 → whisper.cpp → 时间轴校正
+// 语音识别管线：FFmpeg 标准化 → 可选人声分离/降噪 → 分块 → whisper.cpp → 时间轴校正
 #include "echolrc/echolrc.h"
 
 #include "transcribe_internal.h"
@@ -346,7 +346,10 @@ struct CancelState {
 
 bool onWhisperAbort(void *userData) {
     auto *st = static_cast<CancelState *>(userData);
-    if (st && st->cancel && *st->cancel) return true;
+    // BUGFIX: 这里必须真正调用取消回调函数；写成 *st->cancel 只是 std::function::operator bool，
+    // 对任何非空回调恒为 true，导致 whisper 的 abort_callback 总是请求中止（单文件 CLI
+    // 传空 CancelFn 时侥幸正常，而 GUI/批量队列传入非空回调后 encoder 立即返回失败 -6）。
+    if (st && st->cancel && *st->cancel && (*st->cancel)()) return true;
     return false;
 }
 
@@ -374,7 +377,8 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
     params.translate = options.translate;
     params.n_threads = options.threads > 0 ? options.threads : std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
     params.language = (options.language.empty() || options.language == "auto") ? "auto" : options.language.c_str();
-    params.detect_language = (options.language.empty() || options.language == "auto");
+    // whisper.cpp: language="auto" enables auto detection; detect_language=true means detect-only (no transcription).
+    params.detect_language = false;
     params.no_timestamps = false;
     params.token_timestamps = true;
     params.beam_search.beam_size = 5;
@@ -387,7 +391,6 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
     progressState.progress = &progress;
     params.progress_callback = &onWhisperProgress;
     params.progress_callback_user_data = &progressState;
-
     CancelState cancelState;
     cancelState.cancel = &cancel;
     params.abort_callback = &onWhisperAbort;
@@ -400,6 +403,7 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
         return result;
     }
 
+    // 读取标准 WAV 的 16-bit PCM 为 float32 [-1, 1]
     std::vector<float> pcm;
     {
         std::ifstream wf(fs::u8path(wavPath), std::ios::binary);
@@ -427,14 +431,31 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
         result.error = "音频有效采样不足 0.1 秒，无法识别: " + wavPath;
         return result;
     }
+
     int ret = whisper_full(ctx, params, pcm.data(), static_cast<int>(pcm.size()));
+    bool zhFallback = false;
+    if (ret != 0 && (options.language.empty() || options.language == "auto") && !(cancel && cancel())) {
+        // whisper.cpp 自动语言检测在部分平台/短音频上可能失败（本机 Linux 实测 -3/-6）。
+        // 不更换引擎：彻底丢弃失败后的 context（其内部状态可能已被破坏），重新加载同一模型，
+        // 以中文（常见使用场景）显式解码。仅当用户语言为 auto 时触发。
+        whisper_free(ctx);
+        params.detect_language = false;
+        params.language = "zh";
+        ctx = whisper_init_from_file_with_params(modelPath.c_str(), cparams);
+        if (!ctx) {
+            result.error = "自动语言检测失败，重新加载模型也失败: " + modelPath;
+            return result;
+        }
+        ret = whisper_full(ctx, params, pcm.data(), static_cast<int>(pcm.size()));
+        zhFallback = (ret == 0);
+    }
     if (ret != 0) {
         whisper_free(ctx);
         if (cancel && cancel()) {
             result.error = "已取消";
             result.cancelled = true;
         } else {
-            result.error = "whisper.cpp 推理失败（错误码 " + std::to_string(ret) + "）";
+            result.error = "whisper.cpp 推理失败（错误码 " + std::to_string(ret) + "）。可尝试在界面上把识别语言从 auto 改为具体语言（如 zh 或 en）。";
         }
         return result;
     }
@@ -446,17 +467,15 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
         Segment seg;
         seg.start = static_cast<double>(whisper_full_get_segment_t0(ctx, i)) * 0.01;  // whisper.cpp 时间单位 10ms
         seg.end = static_cast<double>(whisper_full_get_segment_t1(ctx, i)) * 0.01;
-        std::string raw(text);
-        seg.text = trim(raw);
+        seg.text = trim(std::string(text));
         if (!seg.text.empty()) result.segments.push_back(std::move(seg));
     }
-    // 自动检测语言
-    if (params.detect_language) {
+    if (zhFallback) {
+        result.language = "zh";
+    } else {
         const int langId = whisper_full_lang_id(ctx);
         const char *lang = langId >= 0 ? whisper_lang_str(langId) : nullptr;
         if (lang) result.language = lang;
-    } else {
-        result.language = options.language;
     }
     whisper_free(ctx);
     result.ok = true;

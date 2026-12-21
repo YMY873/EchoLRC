@@ -351,18 +351,18 @@ python scripts/linux/build_packages.py `
 | 测试 | 结果 |
 |---|---|
 | 核心单元测试 `echolrc-tests`（时间格式 LRC/SRT/VTT/TXT、LRC 解析往返、偏移/合并/拆分/长句切分/归一化、模型分级、配置往返、模型导入、导出、诊断） | ✅ 全部通过（`全部单元测试通过`） |
-| 真实 whisper.cpp 推理（Windows 内置源码，ggml-tiny-q5_1.bin） | ✅ 中文 MP3（4.85s）识别 2 句：「今天天氣很好」「我們一起去公園散步吧」；英文 M4A（9.35s）识别输出 1 段；WAV/FLAC 也支持（FFmpeg 路径已测试） |
+| 真实 whisper.cpp 推理（Windows 内置源码，ggml-tiny-q5_1.bin） | ✅ 中文 MP3（4.85s）识别 2 句：「今天天氣很好」「我們一起去公園散步吧」；英文 M4A（9.35s）识别输出 1 段；**批量模式 7/7 全部成功**；修复 abort 回调 bug 后在 Debian 13 也通过 |
 | MP3 ID3v2 USLT + SYLT 写入/读取 | ✅ `echolrc embed` 写入后 `echolrc inspect` 回读 USLT 全文 + SYLT 2 句时间/文本；生成 `*.bak` |
 | Windows GUI 渲染 | ✅ 使用 `--screenshot docs/screenshots/gui-main.png`（1420×880）渲染；逐像素检查确认任务列表、参数区、时间轴字幕块（31945 个蓝色像素）、歌词表均有内容。无可用 vision 模型，未做人工观感评审 |
 | Windows 安装包 | ✅ NSIS 3.11 编译成功（94.6 MB），包含 GUI/CLI、内置模型、FFmpeg、文档、卸载程序；结构可用 7-Zip 类工具检查。⚠️ **静默安装验证在当前受限环境挂起**（安装器进程未在 25s 内退出），未完成安装→运行→卸载的自动化验证，建议在普通桌面环境手动双击验证 |
-| Android APK 构建 | ✅ Gradle 9.8.1 + AGP 9.4.1 + compileSdk 37 + NDK r27 构建成功（53.3 MB）；`aapt dump badging` 确认权限清单（**无 INTERNET**）、原生码 `arm64-v8a`；确认 APK 含 4 个原生库与内置模型；`apksigner verify` 通过（debug 签名） |
+| Android APK 构建 | ✅ Gradle 9.8.1 + AGP 9.4.1 + compileSdk 37 + NDK r27 构建成功（最终约 61 MB，含调试信息）；`aapt dump badging` 确认权限清单（**无 INTERNET**）、原生码 `arm64-v8a`；确认 APK 含 4 个原生库与内置模型；`apksigner verify` 通过（debug 签名） |
 | Linux x86_64 ELF | ✅ Zig 交叉编译成功，ELF64 x86_64，glibc 需求 ≤2.28 |
 | Linux ARM64 ELF | ✅ Zig 交叉编译成功（`-DGGML_CPU_REPACK=OFF`），ELF64 AArch64（machine=183） |
-| Linux deb/rpm | ✅ 4 个包生成成功；解析 deb（ar + control.tar.gz）确认架构 amd64/arm64、依赖 ffmpeg、postinst、文件清单（`/usr/bin/echolrc-cli`、`/usr/bin/echolrc` 符号链接、`/usr/share/echolrc/models/ggml-tiny-q5_1.bin`、文档）；rpm 有合法 lead/header、x86_64/aarch64 字符串。⚠️ 未在真实 Linux 上运行 `dpkg -i` / `dnf install`（本机无 Linux 环境、无 WSL/Docker、VMware 虚拟机需要密码未能登录） |
+| Linux deb/rpm | ✅ 4 个包生成成功；解析 deb 确认架构 amd64/arm64、依赖 ffmpeg、postinst、文件清单（`/usr/bin/echolrc-cli`、`/usr/bin/echolrc` 相对符号链接、`/usr/share/echolrc/models/ggml-tiny-q5_1.bin`、文档）；rpm 有合法 lead/header、x86_64/aarch64 字符串。✅ **在真实 Debian 13 (trixie) x86_64 虚拟机（SSH，4 vCPU / 2 GB）上 `sudo dpkg -i echolrc_0.4.0_amd64.deb` 安装成功**：`echolrc doctor`、中文 MP3 识别 2 句、显式 zh/en 识别、`batch` 混合 MP3/FLAC/M4A 且 `--language auto` 自动检测中/英文 3/3 并写入嵌套目录 LRC+SRT、`lrc` 转换、`config set/show`、`embed` + `inspect` 回读 USLT+SYLT 及 `.bak` 均通过。⚠️ ARM64 包与 RPM 未在对应真机安装运行 |
 
 **未完成 / 未实测：**
 
-- Linux 上实际运行 CLI、GUI、deb/rpm 安装与卸载（仅校验 ELF 架构与包结构）。
+- Linux GUI、ARM64 Linux 包、RPM 在真实 RPM 发行版上的安装运行（仅 x86_64 deb 在真实 Debian 虚拟机安装运行；详见上文）。
 - Windows 安装器的静默安装/卸载自动化（见上）。
 - Android 真机/模拟器运行与界面截图（本机有 AVD 系统镜像但 `avdmanager` 要求 JDK 17 并受阻；没有连接的真机）。APK 仅做了构建与静态校验。
 - sherpa-onnx / faster-whisper 实际推理（仅实现了外部适配器协议与状态展示，未随附推理程序）。
@@ -373,7 +373,7 @@ python scripts/linux/build_packages.py `
 
 - Windows：`packaging/windows/installer.nsi`（NSIS MUI2），产物 `dist-win/EchoLRC-0.4.0-win64-setup.exe`；当前副本在 `dist/EchoLRC-0.4.0-win64-setup.exe`。
 - Linux：`scripts/linux/build_packages.py`，产物在 `dist/linux/`：`echolrc_0.4.0_amd64.deb`、`echolrc_0.4.0_arm64.deb`、`echolrc-0.4.0-1.x86_64.rpm`、`echolrc-0.4.0-1.aarch64.rpm`、`SHA256SUMS-linux.txt`。
-- Android：`dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk`（debug 签名；发布前请换成自己的 release keystore）。
+- Android：`dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk`（约 61 MB，debug 签名；发布前请换成自己的 release keystore）。
 - 校验和见 `dist/SHA256SUMS.txt`。
 - Git 标签：本地仓库有 `v0.4.0-src`（核心源码阶段）与 `v0.4.0`（完整交付）。发布脚本/CI 示例见 `.github/workflows/` 与 [docs/RELEASE.md](docs/RELEASE.md)。
 - 已发布：GitHub 仓库 [lymemm/EchoLRC](https://github.com/lymemm/EchoLRC)，Release [v0.4.0](https://github.com/lymemm/EchoLRC/releases/tag/v0.4.0) 已附全部 6 个安装包与 `SHA256SUMS.txt`。
@@ -411,7 +411,8 @@ python scripts/linux/build_packages.py `
 - 人声分离/热词词典（prompt 可用）/GPU CUDA 需用户自行配置与构建（`ECHOLRC_WITH_VULKAN=ON` 或外部 faster-whisper）。
 - 当前 Linux 交付仅 CLI；GUI 源码可跨平台编译但未在本机产出 Linux 包。
 - Windows 内置 FFmpeg 为 GPL 共享构建（不是因为需要 GPL 组件，而是 BtbN 仅提供 GPL 预编译共享版）。如需要完全 LGPL，可自行替换同目录 DLL 与 ffmpeg.exe。
-- Android 为 debug 签名、debuggable 构建；发布到应用商店前需要 release 签名与 `assembleRelease`。
+- Android 为 debug 签名、debuggable 构建（APK 约 61 MB，含未 strip 调试信息的本地库）；发布到应用商店前需要 release 签名与 `assembleRelease`。
+- 发布前修复：`onWhisperAbort` 误把 `std::function::operator bool` 当取消结果（非空回调恒真），导致 GUI/批量队列在 whisper 编码阶段返回 `-6`——已改为真正调用回调；`whisper_full` 的 `detect_language` 是“仅检测语言”开关，正常 auto 识别必须为 `false`，已修正；deb 的 `postinst` 必须 LF 换行且 `echolrc` 符号链接必须包内相对。详见 [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)。
 - 未在真实手机/平板、真实 Linux 桌面测试。
 - 模型质量：tiny 模型输出可能为繁体中文或漏句，请导入更大的模型并人工校对。
 
