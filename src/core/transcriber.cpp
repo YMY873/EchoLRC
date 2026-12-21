@@ -117,7 +117,13 @@ PreparedAudio prepareAudio(const std::string &audioPath, const TranscribeOptions
     if (!fs::exists(tmpRoot)) {
         // 某些沙箱环境禁止在系统 TEMP 建目录：退回工作目录
         std::error_code ec2;
-        tmpRoot = fs::current_path(ec2) / ("echolrc-tmp-" + std::to_string(static_cast<long long>(GetCurrentProcessId())));
+        tmpRoot = fs::current_path(ec2) / ("echolrc-tmp-" + std::to_string(static_cast<long long>(
+#ifdef _WIN32
+            GetCurrentProcessId()
+#else
+            getpid()
+#endif
+            )));
         fs::create_directories(tmpRoot, ec2);
         ec = ec2;
     }
