@@ -376,7 +376,7 @@ python scripts/linux/build_packages.py `
 - Android：`dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk`（debug 签名；发布前请换成自己的 release keystore）。
 - 校验和见 `dist/SHA256SUMS.txt`。
 - Git 标签：本地仓库有 `v0.4.0-src`（核心源码阶段）与 `v0.4.0`（完整交付）。发布脚本/CI 示例见 `.github/workflows/` 与 [docs/RELEASE.md](docs/RELEASE.md)。
-- 本地仓库远端建议：`git remote add origin https://github.com/lymemm/EchoLRC.git && git push -u origin main --tags`。
+- 已发布：GitHub 仓库 [lymemm/EchoLRC](https://github.com/lymemm/EchoLRC)，Release [v0.4.0](https://github.com/lymemm/EchoLRC/releases/tag/v0.4.0) 已附全部 6 个安装包与 `SHA256SUMS.txt`。
 
 ## 目录结构
 

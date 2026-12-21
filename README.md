@@ -321,7 +321,7 @@ Not done / not exercised:
 - Android: `dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk` (debug signed; use your own release keystore before publishing).
 - Checksums: `dist/SHA256SUMS.txt`.
 - Git tags: `v0.4.0-src` (core stage) and `v0.4.0` (full delivery). Release notes: [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md). CI examples: `.github/workflows/`.
-- Push instructions: `git remote add origin https://github.com/lymemm/EchoLRC.git && git push -u origin main --tags`.
+- Published: [github.com/lymemm/EchoLRC](https://github.com/lymemm/EchoLRC) and [Release v0.4.0](https://github.com/lymemm/EchoLRC/releases/tag/v0.4.0) with all six packages and `SHA256SUMS.txt` attached.
 
 ## Repository layout
 

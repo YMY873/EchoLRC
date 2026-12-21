@@ -1,4 +1,4 @@
-# EchoLRC 发布流程
+﻿# EchoLRC 发布流程
 
 ## 0. 版本与标签约定
 
@@ -20,24 +20,23 @@ git push origin main --tags
 
 `dist/` 不提交源码树，作为 GitHub Release 资产上传。
 
-## 2. GitHub 仓库与 Release（需 GitHub 账号授权）
+## 2. GitHub 仓库与 Release（已完成，2026-12-22）
 
-本机执行环境没有有效的 GitHub 登录 token（凭据管理器中旧 token 返回 401），因此仓库初始化、阶段提交、标签均在本目录 `.git` 完成；按以下步骤在有授权后发布：
-
-1. 在 https://github.com/new 创建 **公开** 仓库 `EchoLRC`（Owner 选择 `lymemm`；不要 Initialize README/.gitignore/license）。
-2. 本地：
+- 公开仓库：https://github.com/lymemm/EchoLRC （默认分支 `main`，4 个阶段提交，标签 `v0.4.0-src` 与 `v0.4.0`）
+- Release：https://github.com/lymemm/EchoLRC/releases/tag/v0.4.0 （非 draft、非 prerelease，7 个资产：Windows setup、4 个 Linux 包、APK、SHA256SUMS.txt）
+- 推送使用 GitHub Desktop 在 Windows 凭据管理器中的 lymemm OAuth token（API + HTTPS git 临时 header，不写入仓库）；代码与二进制均可公开访问。
+- 后续版本复用同一流程，或参考下方命令：
 
 ```powershell
-git remote add origin https://github.com/lymemm/EchoLRC.git
-gh auth login --web        # 或使用 Personal Access Token / Git Credential Manager 弹出浏览器登录
+git remote add origin https://github.com/lymemm/EchoLRC.git   # 已存在则跳过
+# 通过 gh auth login --web 或 git credential-manager login 获取授权后：
 git push -u origin main
-git tag --list
 git push origin --tags
 ```
 
-如果 `git push` 提示 `Invalid username or token`，检查是否残留凭据：GitHub Desktop/VS 的旧凭据可能已失效，用 `git credential-manager reject https://github.com` 后重新 `git credential-manager login`。
+如果 `git push` 提示 `Invalid username or token`，检查是否残留失效凭据，重新 `git credential-manager login`。
 
-3. 创建 Release（网页或 gh CLI）：
+### 新版本创建 Release（网页或 gh CLI）：
 
 ```powershell
 gh release create v0.4.0 --repo lymemm/EchoLRC --title "EchoLRC v0.4.0 — 纯本地离线音频转文字与歌词生成" --notes-file docs\RELEASE_NOTES.md `
@@ -49,11 +48,10 @@ gh release create v0.4.0 --repo lymemm/EchoLRC --title "EchoLRC v0.4.0 — 纯�
 
 或网页：Repository → Releases → Draft a new release → Choose tag `v0.4.0` → Attach binaries。
 
-4. 验证：`git ls-remote https://github.com/lymemm/EchoLRC.git`、打开仓库页面确认中英文 README 渲染与 Release 资产齐全。
-
+验证：`git ls-remote https://github.com/lymemm/EchoLRC.git`、打开仓库页面确认中英文 README 渲染与 Release 资产齐全。
 ## 3. 自动化 CI（`.github/workflows/build.yml`）
 
-仓库附带 CI 工作流示例（未在本机运行）：Ubuntu 任务原生编译 Linux CLI 并调用 nFPM 生成 deb/rpm；Windows 任务用 Chocolatey/Scoop 安装 Qt、NSIS、nFPM，可按脚本步骤构建安装包；Android 任务安装 JDK 17、SDK 36/37 与 NDK 27，构建 APK。上传 artifacts 到工作流或由 tag 触发 Release。首次运行可能需要根据 runner 镜像调整软件版本/路径。本地无有效 GitHub 凭据，未推送触发。
+仓库附带 CI 工作流示例（已推送到 GitHub，但本机未触发运行）：Ubuntu 任务原生编译 Linux x86_64 CLI 并调用 nFPM 生成 deb/rpm；Windows 任务用 MSVC 构建核心并安装 Qt/NSIS 构建安装包；Android 任务安装 SDK/NDK、构建 JNI 库与 APK。上传 artifacts 到工作流，供后续扩展为按标签自动发布。首次运行需根据 runner 镜像调整软件版本/路径。
 
 ## 4. 发布前检查清单
 
