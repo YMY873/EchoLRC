@@ -1,0 +1,219 @@
+// EchoLRC 统一核心接口（libasrcore）
+// 所有平台（CLI / Qt 桌面 / Android JNI）共用同一套 C++ 核心。
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace echolrc {
+
+inline constexpr const char *kVersion = "0.4.0";
+inline constexpr const char *kAppName = "EchoLRC";
+
+// ---------------------------------------------------------------- 基础结构
+struct Segment {
+    double start = 0.0;  // 秒
+    double end = 0.0;    // 秒
+    std::string text;    // UTF-8 文本
+};
+
+struct LrcMetadata {
+    std::string title;
+    std::string artist;
+    std::string album;
+    std::string by;
+};
+
+// ---------------------------------------------------------------- 时间轴
+std::string toLrc(const std::vector<Segment> &segments, const LrcMetadata &meta = {},
+                  bool includeMetadata = true, double offsetSeconds = 0.0);
+std::string toSrt(const std::vector<Segment> &segments, double offsetSeconds = 0.0);
+std::string toVtt(const std::vector<Segment> &segments, double offsetSeconds = 0.0);
+std::string toTxt(const std::vector<Segment> &segments, double offsetSeconds = 0.0);
+
+// 解析标准 LRC（支持一行多时间标签与 [offset:ms]）
+std::vector<Segment> parseLrc(const std::string &lrc);
+LrcMetadata parseLrcMetadata(const std::string &lrc);
+
+// 编辑操作
+std::vector<Segment> shiftSegments(const std::vector<Segment> &segments, double deltaSeconds);
+bool mergeSegments(std::vector<Segment> &segments, std::size_t index);
+bool splitSegment(std::vector<Segment> &segments, std::size_t index, double atSeconds);
+bool splitSegmentByText(std::vector<Segment> &segments, std::size_t index, std::size_t charPos);
+// 排序、修正负数/重叠/零时长/空白文本
+void normalizeSegments(std::vector<Segment> &segments, double audioDuration = 0.0);
+// 对超长识别结果按字符数切分（中英文混合按近似宽度）
+std::vector<Segment> splitLongSegments(const std::vector<Segment> &segments, std::size_t maxChars);
+
+std::string trim(const std::string &text);
+bool writeTextFile(const std::string &path, const std::string &content, std::string *error = nullptr);
+std::string readTextFile(const std::string &path, bool *ok = nullptr);
+
+// ---------------------------------------------------------------- 模型与引擎
+enum class Engine { WhisperCpp = 0, SherpaOnnx = 1, FasterWhisper = 2 };
+
+struct EngineInfo {
+    std::string id;
+    std::string name;
+    std::string description;
+    bool available = false;
+    bool desktopOnly = false;
+    std::string unavailableReason;
+};
+
+Engine parseEngine(const std::string &id, bool *ok = nullptr);
+std::string engineId(Engine engine);
+std::vector<EngineInfo> listEngines();
+
+struct ModelInfo {
+    std::string path;
+    std::string fileName;
+    std::string family;  // whisper.cpp / sherpa-onnx / faster-whisper / unknown
+    std::string tier;    // light / balanced / high / chinese / other
+    std::string note;
+    long long bytes = 0;
+    bool mobileFriendly = true;
+};
+
+ModelInfo classifyModel(const std::string &path);
+std::string tierLabel(const std::string &tier);
+std::string tierLabelEn(const std::string &tier);
+// 扫描目录下的模型文件（非递归，*.bin / *.onnx / *.gguf / model.bin）
+std::vector<ModelInfo> scanModels(const std::string &directory);
+// 将本地模型（文件或目录）复制到模型库
+bool importModel(const std::string &sourcePath, const std::string &modelsDir, ModelInfo *imported = nullptr,
+                 std::string *error = nullptr);
+
+struct DeviceRecommendation {
+    std::string tierHint;
+    std::vector<std::string> suggestedTiers;
+    std::string deviceSummary;
+};
+DeviceRecommendation recommendForDevice();
+
+// ---------------------------------------------------------------- 配置
+struct Config {
+    std::string engine = "whisper.cpp";
+    std::string language = "auto";
+    std::string modelDir;
+    std::string outputDir;
+    std::vector<std::string> formats = {"lrc", "srt", "vtt", "txt"};
+    std::string ffmpegPath;
+    std::string separationCommand;
+    bool embedMp3 = false;
+    bool backup = true;
+    bool denoise = false;
+    bool normalizeLoudness = false;
+    bool translate = false;
+    bool useGpu = false;
+    int threads = 0;
+    double offsetSeconds = 0.0;
+    int maxSegmentChars = 0;
+};
+std::string defaultConfigPath();
+Config loadConfig(const std::string &path, std::string *error = nullptr);
+bool saveConfig(const std::string &path, const Config &config, std::string *error = nullptr);
+std::vector<std::string> splitFormats(const std::string &csv);
+
+// ---------------------------------------------------------------- 音频处理
+struct ProcessResult {
+    int exitCode = -1;
+    std::string output;  // stdout + stderr
+};
+ProcessResult runProcessArgs(const std::vector<std::string> &args);
+std::string findFfmpeg(const std::string &explicitPath = {});
+std::string findFfprobe(const std::string &ffmpegPath = {});
+bool probeAudioDuration(const std::string &stdWavPath, double *durationSeconds);
+
+// ---------------------------------------------------------------- 识别
+struct TranscribeOptions {
+    std::string engine = "whisper.cpp";
+    std::string modelPath;
+    std::string language = "auto";
+    int threads = 0;
+    bool translate = false;
+    bool useGpu = false;
+    bool normalizeLoudness = false;
+    bool denoise = false;
+    std::string initialPrompt;
+    double offsetSeconds = 0.0;
+    int maxSegmentChars = 0;
+    std::string ffmpegPath;
+    std::string separationCommand;
+};
+
+using ProgressFn = std::function<void(int percent, const std::string &message)>;
+using CancelFn = std::function<bool()>;
+
+struct TranscribeResult {
+    bool ok = false;
+    std::string error;
+    std::vector<Segment> segments;
+    std::string engine;
+    std::string modelPath;
+    std::string language;
+    double durationSeconds = 0.0;
+    double elapsedSeconds = 0.0;
+    int chunkCount = 1;
+    bool cancelled = false;
+};
+
+// 完整管线：FFmpeg 标准化 → 可选人声分离 → whisper.cpp 识别 → 时间轴校正
+TranscribeResult transcribeFile(const std::string &audioPath, const TranscribeOptions &options,
+                                ProgressFn progress = {}, CancelFn cancel = {});
+// 直接识别已经标准化的 16kHz/单声道/16bit PCM WAV（Android 层使用）
+TranscribeResult transcribeStandardWav(const std::string &wavPath, const TranscribeOptions &options,
+                                       ProgressFn progress = {}, CancelFn cancel = {});
+// 仅执行 whisper.cpp 推理，返回原始分段（不写文件）
+TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string &modelPath,
+                                  const TranscribeOptions &options, ProgressFn progress, CancelFn cancel);
+// 从标准 WAV 读取时长
+double wavDurationSeconds(const std::string &wavPath);
+
+// ---------------------------------------------------------------- MP3 内嵌歌词
+struct EmbeddedLyrics {
+    bool hasUslt = false;
+    bool hasSylt = false;
+    std::string usltText;
+    std::vector<Segment> syltSegments;
+};
+
+// 写入 ID3v2 USLT（无时间轴歌词）+ SYLT（同步歌词）。成功返回 true。
+bool writeMp3Lyrics(const std::string &mp3Path, const std::vector<Segment> &segments, const LrcMetadata &meta,
+                    bool backup = true, std::string *error = nullptr);
+EmbeddedLyrics readMp3Lyrics(const std::string &mp3Path, std::string *error = nullptr);
+
+// ---------------------------------------------------------------- 导出文件
+struct ExportOptions {
+    std::string outputDir;                      // 空则输出到音频同目录
+    std::vector<std::string> formats = {"lrc", "srt", "vtt", "txt"};
+    bool embedMp3 = false;
+    bool backup = true;
+    std::string baseName;                       // 空则使用音频文件主名
+    LrcMetadata metadata;
+};
+struct ExportResult {
+    std::vector<std::string> files;
+    bool ok = false;
+    std::string error;
+};
+std::string escapeVtt(const std::string &text);
+ExportResult exportOutputs(const std::string &audioPath, const std::vector<Segment> &segments,
+                           const ExportOptions &options);
+
+// 环境自检（GUI 关于/诊断对话框使用）
+struct Diagnostics {
+    std::string version;
+    std::string ffmpegPath;
+    std::string whisperModel;
+    bool taglibEnabled = false;
+    bool whisperEnabled = false;
+    int cpuThreads = 0;
+    std::string platform;
+};
+Diagnostics diagnostics();
+
+}  // namespace echolrc

@@ -1,0 +1,420 @@
+﻿// 输出文件导出、MP3 内嵌歌词（ID3v2 USLT + SYLT，TagLib 实现）与环境诊断
+#include "echolrc/echolrc.h"
+
+#include "transcribe_internal.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <iomanip>
+#include <sstream>
+#include <thread>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#ifdef ECHOLRC_HAVE_TAGLIB
+#include <taglib/taglib.h>
+#include <taglib/mpegfile.h>
+#include <taglib/tbytevector.h>
+#include <taglib/tstring.h>
+#include <taglib/tiostream.h>
+#include <taglib/tfile.h>
+#include <taglib/id3v2tag.h>
+#include <taglib/synchronizedlyricsframe.h>
+#include <taglib/unsynchronizedlyricsframe.h>
+#endif
+
+namespace echolrc {
+
+namespace fs = std::filesystem;
+
+bool hasTagLibSupport() {
+#ifdef ECHOLRC_HAVE_TAGLIB
+    return true;
+#else
+    return false;
+#endif
+}
+
+std::string getTagLibVersion() {
+#ifdef ECHOLRC_HAVE_TAGLIB
+    return std::to_string(TAGLIB_MAJOR_VERSION) + "." + std::to_string(TAGLIB_MINOR_VERSION) + "." +
+           std::to_string(TAGLIB_PATCH_VERSION);
+#else
+    return "disabled";
+#endif
+}
+
+namespace {
+
+std::string backupPathFor(const std::string &path) {
+    std::string candidate = path + ".bak";
+    std::error_code ec;
+    int n = 1;
+    while (fs::exists(fs::u8path(candidate), ec)) candidate = path + ".bak" + std::to_string(++n);
+    return candidate;
+}
+
+bool copyBackup(const std::string &source, std::string *backupCreated, std::string *error) {
+    std::error_code ec;
+    std::string backup = backupPathFor(source);
+    fs::copy_file(fs::u8path(source), fs::u8path(backup), fs::copy_options::none, ec);
+    if (ec) {
+        if (error) *error = "备份原文件失败: " + ec.message();
+        return false;
+    }
+    if (backupCreated) *backupCreated = backup;
+    return true;
+}
+
+#ifdef ECHOLRC_HAVE_TAGLIB
+// TagLib 内部字节流：以 UTF-8 原始路径在 Win32 / POSIX 下都能打开，避免中文路径问题
+class Utf8FileStream : public TagLib::IOStream {
+public:
+    Utf8FileStream(const std::string &path, bool allowWrite) {
+#ifdef _WIN32
+        int flags = allowWrite ? (_O_RDWR | _O_CREAT | _O_BINARY) : (_O_RDONLY | _O_BINARY);
+        _sopen_s(&fd_, path.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+#else
+        fd_ = ::open(path.c_str(), allowWrite ? (O_RDWR | O_CREAT) : O_RDONLY, 0644);
+#endif
+    }
+    ~Utf8FileStream() override { close(); }
+
+    void close() {
+        if (fd_ >= 0) {
+#ifdef _WIN32
+            ::_close(fd_);
+#else
+            ::close(fd_);
+#endif
+        }
+        fd_ = -1;
+    }
+
+    TagLib::FileName name() const override { return emptyName_; }
+
+    TagLib::ByteVector readBlock(size_t length) override {
+        if (fd_ < 0 || length == 0) return {};
+        std::string buf(length, '\0');
+#ifdef _WIN32
+        int n = ::_read(fd_, buf.data(), static_cast<unsigned int>(length));
+#else
+        ssize_t n = ::read(fd_, buf.data(), length);
+#endif
+        if (n <= 0) return {};
+        return TagLib::ByteVector(buf.data(), static_cast<unsigned int>(n));
+    }
+
+    void writeBlock(const TagLib::ByteVector &data) override {
+        if (fd_ < 0) return;
+        const char *p = data.data();
+        std::size_t left = data.size();
+        while (left > 0) {
+#ifdef _WIN32
+            int n = ::_write(fd_, p, static_cast<unsigned int>(left));
+#else
+            ssize_t n = ::write(fd_, p, left);
+#endif
+            if (n <= 0) break;
+            p += n;
+            left -= static_cast<std::size_t>(n);
+        }
+    }
+
+    void insert(const TagLib::ByteVector &data, TagLib::offset_t start = 0, size_t replaceLength = 0) override {
+        if (fd_ < 0) return;
+        const TagLib::offset_t total = length();
+        const TagLib::offset_t tailPos = start + static_cast<TagLib::offset_t>(replaceLength);
+        TagLib::ByteVector tail;
+        if (tailPos < total) {
+            seek(tailPos);
+            tail = readBlock(static_cast<size_t>(total - tailPos));
+        }
+        truncate(start);
+        seek(start);
+        writeBlock(data);
+        if (!tail.isEmpty()) writeBlock(tail);
+    }
+
+    void removeBlock(TagLib::offset_t start = 0, size_t removeLength = 0) override {
+        insert(TagLib::ByteVector(), start, removeLength);
+    }
+
+    bool readOnly() const override { return fd_ < 0; }
+    bool isOpen() const override { return fd_ >= 0; }
+
+    void seek(TagLib::offset_t offset, Position p = Beginning) override {
+        if (fd_ < 0) return;
+        int whence = p == Beginning ? SEEK_SET : (p == Current ? SEEK_CUR : SEEK_END);
+#ifdef _WIN32
+        ::_lseeki64(fd_, offset, whence);
+#else
+        ::lseek(fd_, offset, whence);
+#endif
+    }
+
+    TagLib::offset_t tell() const override {
+        if (fd_ < 0) return -1;
+#ifdef _WIN32
+        return ::_lseeki64(fd_, 0, SEEK_CUR);
+#else
+        return ::lseek(fd_, 0, SEEK_CUR);
+#endif
+    }
+
+    TagLib::offset_t length() override {
+        if (fd_ < 0) return 0;
+#ifdef _WIN32
+        __int64 cur = ::_lseeki64(fd_, 0, SEEK_CUR);
+        __int64 end = ::_lseeki64(fd_, 0, SEEK_END);
+        ::_lseeki64(fd_, cur, SEEK_SET);
+        return end;
+#else
+        off_t cur = ::lseek(fd_, 0, SEEK_CUR);
+        off_t end = ::lseek(fd_, 0, SEEK_END);
+        ::lseek(fd_, cur, SEEK_SET);
+        return end;
+#endif
+    }
+
+    void truncate(TagLib::offset_t len) override {
+        if (fd_ < 0) return;
+#ifdef _WIN32
+        _chsize_s(fd_, len);
+#else
+        ftruncate(fd_, len);
+#endif
+    }
+
+private:
+    int fd_ = -1;
+#ifdef _WIN32
+    TagLib::FileName emptyName_{L""};
+#else
+    TagLib::FileName emptyName_{""};
+#endif
+};
+
+TagLib::String toTagString(const std::string &utf8) { return TagLib::String(utf8, TagLib::String::UTF8); }
+std::string fromTagString(const TagLib::String &s) { return s.to8Bit(true); }
+std::string byteVectorToStd(const TagLib::ByteVector &bv) { return std::string(bv.data(), bv.size()); }
+#endif
+
+}  // namespace
+
+bool writeMp3Lyrics(const std::string &mp3Path, const std::vector<Segment> &segments, const LrcMetadata &meta,
+                    bool backup, std::string *error) {
+#ifdef ECHOLRC_HAVE_TAGLIB
+    std::error_code ec;
+    if (!fs::exists(fs::u8path(mp3Path), ec)) {
+        if (error) *error = "MP3 文件不存在: " + mp3Path;
+        return false;
+    }
+    std::string lower = fs::u8path(mp3Path).extension().u8string();
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower != ".mp3") {
+        if (error) *error = "仅 MP3 文件支持 ID3v2 USLT/SYLT 内嵌（当前文件: " + lower + "）";
+        return false;
+    }
+    std::string backupCreated;
+    if (backup && !copyBackup(mp3Path, &backupCreated, error)) return false;
+
+    // 使用可读写流，保证中文路径在 Windows 下可靠
+    Utf8FileStream stream(mp3Path, true);
+    if (!stream.isOpen()) {
+        if (error) *error = "无法打开 MP3 文件进行写入: " + mp3Path;
+        return false;
+    }
+    TagLib::MPEG::File file(&stream, true, TagLib::AudioProperties::Fast);
+    if (!file.isValid()) {
+        if (error) *error = "无法解析 MP3 文件（可能已损坏）";
+        return false;
+    }
+    TagLib::ID3v2::Tag *tag = file.ID3v2Tag(true);
+    if (!tag) {
+        if (error) *error = "无法创建 ID3v2 标签";
+        return false;
+    }
+    // 移除旧的 SYLT，避免重复与冲突；旧 USLT 仅在描述为 EchoLRC 时替换
+    TagLib::ID3v2::FrameList toRemove;
+    const TagLib::ID3v2::FrameListMap &frames = tag->frameListMap();
+    for (auto it = frames.begin(); it != frames.end(); ++it) {
+        std::string id = byteVectorToStd(it->first);
+        if (id == "SYLT") {
+            for (const auto &f : it->second) toRemove.append(f);
+        }
+    }
+    for (const auto &f : toRemove) tag->removeFrame(f);
+
+    // USLT：无时间轴通用歌词
+    std::string lrcText = toLrc(segments, meta, true, 0.0);
+    auto *uslt = new TagLib::ID3v2::UnsynchronizedLyricsFrame(TagLib::String::UTF8);
+    uslt->setLanguage(TagLib::ByteVector("eng"));
+    uslt->setDescription(toTagString("EchoLRC"));
+    uslt->setText(toTagString(lrcText));
+    tag->addFrame(uslt);
+
+    // SYLT：标准同步时间轴歌词（毫秒）
+    auto *sylt = new TagLib::ID3v2::SynchronizedLyricsFrame(TagLib::String::UTF8);
+    sylt->setLanguage(TagLib::ByteVector("eng"));
+    sylt->setTimestampFormat(TagLib::ID3v2::SynchronizedLyricsFrame::AbsoluteMilliseconds);
+    sylt->setType(TagLib::ID3v2::SynchronizedLyricsFrame::Lyrics);
+    sylt->setDescription(toTagString("EchoLRC"));
+    TagLib::ID3v2::SynchronizedLyricsFrame::SynchedTextList list;
+    for (const auto &seg : segments) {
+        std::string text = trim(seg.text);
+        if (text.empty()) continue;
+        for (char &c : text)
+            if (c == '\r' || c == '\n') c = ' ';
+        unsigned int ms = static_cast<unsigned int>(std::max(0.0, seg.start) * 1000.0 + 0.5);
+        list.append(TagLib::ID3v2::SynchronizedLyricsFrame::SynchedText(ms, toTagString(text)));
+    }
+    sylt->setSynchedText(list);
+    tag->addFrame(sylt);
+
+    // 仅在缺失时补充基本标题/艺术家，不覆盖用户原有标签
+    if (!meta.title.empty() && tag->title().isEmpty()) tag->setTitle(toTagString(meta.title));
+    if (!meta.artist.empty() && tag->artist().isEmpty()) tag->setArtist(toTagString(meta.artist));
+
+    if (!file.save(TagLib::MPEG::File::ID3v2, TagLib::File::StripNone, TagLib::ID3v2::v4)) {
+        if (error) *error = "写入 ID3v2 标签失败（MP3 可能只读或被占用）";
+        return false;
+    }
+    stream.close();
+    return true;
+#else
+    (void)mp3Path;
+    (void)segments;
+    (void)meta;
+    (void)backup;
+    if (error) *error = "构建时未启用 TagLib（ECHOLRC_WITH_TAGLIB=OFF），无法写入 MP3 歌词标签";
+    return false;
+#endif
+}
+
+EmbeddedLyrics readMp3Lyrics(const std::string &mp3Path, std::string *error) {
+    EmbeddedLyrics lyrics;
+#ifdef ECHOLRC_HAVE_TAGLIB
+    Utf8FileStream stream(mp3Path, false);
+    if (!stream.isOpen()) {
+        if (error) *error = "无法打开 MP3 文件: " + mp3Path;
+        return lyrics;
+    }
+    TagLib::MPEG::File file(&stream, true, TagLib::AudioProperties::Fast);
+    if (!file.isValid()) {
+        if (error) *error = "无法解析 MP3 文件";
+        return lyrics;
+    }
+    TagLib::ID3v2::Tag *tag = file.ID3v2Tag(false);
+    if (!tag) return lyrics;
+    TagLib::ID3v2::FrameList usltFrames = tag->frameList("USLT");
+    for (const auto &frame : usltFrames) {
+        if (auto *uslt = dynamic_cast<TagLib::ID3v2::UnsynchronizedLyricsFrame *>(frame)) {
+            lyrics.hasUslt = true;
+            lyrics.usltText = fromTagString(uslt->text());
+            break;
+        }
+    }
+    TagLib::ID3v2::FrameList syltFrames = tag->frameList("SYLT");
+    for (const auto &frame : syltFrames) {
+        if (auto *sylt = dynamic_cast<TagLib::ID3v2::SynchronizedLyricsFrame *>(frame)) {
+            lyrics.hasSylt = true;
+            const auto &entries = sylt->synchedText();
+            for (const auto &entry : entries) {
+                Segment seg;
+                seg.start = static_cast<double>(entry.time) / 1000.0;
+                seg.end = seg.start;
+                seg.text = fromTagString(entry.text);
+                lyrics.syltSegments.push_back(std::move(seg));
+            }
+            normalizeSegments(lyrics.syltSegments);
+            break;
+        }
+    }
+    return lyrics;
+#else
+    (void)mp3Path;
+    if (error) *error = "构建时未启用 TagLib";
+    return lyrics;
+#endif
+}
+
+ExportResult exportOutputs(const std::string &audioPath, const std::vector<Segment> &segments,
+                           const ExportOptions &options) {
+    ExportResult result;
+    std::error_code ec;
+    fs::path audio(fs::u8path(audioPath));
+    fs::path outDir = options.outputDir.empty() ? audio.parent_path() : fs::u8path(options.outputDir);
+    if (outDir.empty()) outDir = fs::current_path();
+    fs::create_directories(outDir, ec);
+    if (ec) {
+        result.error = "无法创建输出目录: " + outDir.u8string();
+        return result;
+    }
+    std::string base = options.baseName.empty() ? audio.stem().u8string() : options.baseName;
+    if (base.empty()) base = "transcript";
+
+    for (const auto &fmt : options.formats) {
+        std::string content;
+        if (fmt == "lrc") content = toLrc(segments, options.metadata, true, 0.0);
+        else if (fmt == "srt") content = toSrt(segments);
+        else if (fmt == "vtt") content = toVtt(segments);
+        else if (fmt == "txt") content = toTxt(segments);
+        else continue;
+        fs::path target = outDir / fs::u8path(base + "." + fmt);
+        std::string err;
+        if (!writeTextFile(target.u8string(), content, &err)) {
+            result.error = err;
+            return result;
+        }
+        result.files.push_back(target.u8string());
+    }
+
+    if (options.embedMp3) {
+        std::string ext = audio.extension().u8string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (ext == ".mp3") {
+            std::string err;
+            if (!writeMp3Lyrics(audioPath, segments, options.metadata, options.backup, &err)) {
+                result.error = err;
+                return result;
+            }
+            result.files.push_back(audioPath + " (ID3v2 USLT+SYLT)");
+        } else {
+            result.error = "MP3 内嵌歌词仅支持 .mp3 输入（当前: " + ext + "）";
+            return result;
+        }
+    }
+    result.ok = true;
+    return result;
+}
+
+Diagnostics diagnostics() {
+    Diagnostics d;
+    d.version = kVersion;
+    d.ffmpegPath = findFfmpeg();
+    d.taglibEnabled = hasTagLibSupport();
+    d.whisperEnabled = hasWhisperSupport();
+    d.cpuThreads = static_cast<int>(std::thread::hardware_concurrency());
+#ifdef _WIN32
+    d.platform = "Windows x64";
+#elif defined(__ANDROID__)
+    d.platform = "Android arm64-v8a";
+#elif defined(__aarch64__)
+    d.platform = "Linux ARM64";
+#else
+    d.platform = "Linux x64";
+#endif
+    return d;
+}
+
+}  // namespace echolrc

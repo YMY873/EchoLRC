@@ -1,0 +1,36 @@
+# 构建产物
+/build*/
+/dist/
+/artifacts/
+/android/app/build/
+/android/.gradle/
+/android/local.properties
+/android/app/src/main/assets/models/*.bin
+/tools/ffmpeg/
+/tools/nsis/
+/tools/zig/
+
+# IDE / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.user
+*.log
+
+# 运行时生成
+*.pcm
+*.bak
+*.echolrc-backup
+__pycache__/
+.pytest_cache/
+
+# 本地测试音频/模型（体积大、不入库）
+/sample-audio/
+/models-local/
+
+/test-out/
+/test-tmp*/
+/echolrc-tmp-*/
+/.qt-creator*/
