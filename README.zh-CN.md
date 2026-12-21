@@ -1,0 +1,422 @@
+# EchoLRC
+
+<p align="center">
+  <img src="resources/windows/app.png" width="120" alt="EchoLRC icon" />
+</p>
+
+<p align="center">
+  <b>100% 纯本地离线的音频转文字 & 歌词生成工具</b><br/>
+  Windows x64 · Linux x64 / ARM64 · Android arm64-v8a
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/BUILD.md">详细构建文档</a> · <a href="docs/ARCHITECTURE.md">架构设计</a>
+</p>
+
+![EchoLRC 桌面端主界面](docs/screenshots/gui-main.png)
+
+> 截图：Windows 下 Qt6 桌面端（内置 4 句演示歌词）。实际识别完成后，时间轴与编辑表格会显示你的歌词分段。
+
+---
+
+## 目录
+
+- [项目定位](#项目定位)
+- [功能特性](#功能特性)
+- [支持平台与架构](#支持平台与架构)
+- [安装与快速开始](#安装与快速开始)
+- [CLI 用法](#cli-用法)
+- [桌面 GUI 用法](#桌面-gui-用法)
+- [Android 用法](#android-用法)
+- [模型管理与分级](#模型管理与分级)
+- [ASR 引擎](#asr-引擎)
+- [输出格式与 MP3 内嵌歌词](#输出格式与-mp3-内嵌歌词)
+- [隐私与离线声明](#隐私与离线声明)
+- [从源码构建](#从源码构建)
+- [测试与验证状态](#测试与验证状态)
+- [打包与发布](#打包与发布)
+- [目录结构](#目录结构)
+- [已知限制与路线图](#已知限制与路线图)
+- [许可协议](#许可协议)
+
+---
+
+## 项目定位
+
+EchoLRC 是一个**完全离线**的音频转写与歌词/字幕生成软件，目标是让用户在断网、无账号、无云端 API 的条件下，把 MP3 / WAV / FLAC / M4A 音频转换成本地可编辑的 TXT、LRC、SRT、VTT 文件，并能把同步歌词写入 MP3 的 ID3v2 标签。
+
+产品定位是 **「AI 初稿 + 人工校对」**：识别结果提供带时间轴的分段初稿，桌面端与移动端都可以逐句修改时间与文字后再导出。识别质量取决于你选择的本地模型与音频质量，不夸大「全自动完美歌词」。
+
+本项目遵循开发说明书的分层原则：
+
+```
+UI 层（Qt 桌面 GUI / Android Java+JNI）
+        ↓
+应用服务层（任务队列、批量调度、配置、进度回调）
+        ↓
+统一核心层 libasrcore（音频预处理、多引擎调度、时间轴处理、ID3v2 标签）
+        ↓
+本地资源层（用户本地模型、音频文件、输出文件）
+```
+
+## 功能特性
+
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| 纯本地离线识别（whisper.cpp） | ✅ 已实现并实测 | 内置源码静态链接，无需任何网络请求 |
+| 单文件识别 / 批量文件夹识别 | ✅ | CLI 批量递归扫描；GUI 拖拽与文件夹添加；Android 多选队列 |
+| 支持 MP3 / WAV / FLAC / M4A 输入 | ✅ | Windows/Linux 使用 FFmpeg；Android 使用内置 libffmpeg.so |
+| 预处理为 16 kHz 单声道 16bit PCM | ✅ | 统一 `-ar 16000 -ac 1 -sample_fmt s16` |
+| 导出 TXT / LRC / SRT / VTT | ✅ | 全部带标准时间码；TXT 带 UTF-8 BOM |
+| MP3 内嵌歌词 USLT + SYLT | ✅ | TagLib 2.1.1 写入 ID3v2.4；写前自动备份 `*.bak`；`inspect` 可读回 |
+| 时间轴可视化、手动校对、整体偏移 | ✅ 桌面 / Android | Qt TimelineView + 可编辑表格；Android 逐句编辑 |
+| 分句合并 / 拆分、长句自动切分 | ✅ | 合并/按时间中点拆分/文本位置拆分/`--max-chars` |
+| 任务队列：暂停/继续/取消/清空 | ✅ | CLI 与桌面串行队列；Android 前台服务队列 |
+| 模型手动导入、切换、分级提示 | ✅ | 不联网下载；导入复制到本地模型库 |
+| 多引擎切换 | ⚠️ 扩展适配器 | whisper.cpp 内置；sherpa-onnx / faster-whisper 通过本地外部进程协议接入 |
+| 可选降噪 / 响度归一化 | ✅ | FFmpeg `afftdn` / `loudnorm` |
+| 可选人声分离 | ⚠️ 接口已留 | 配置 `separationCommand`，由用户提供本地 Demucs/MDX/UVR 命令 |
+| 磁盘模型持久化、断点恢复 | ✅ Android | 前台服务 + 任务状态持久化；中断任务标记为失败可重试 |
+| 零网络权限 | ✅ Android | Manifest 不含 `INTERNET`，无任何网络调用代码 |
+
+## 支持平台与架构
+
+| 平台 | 版本 | 交付物 |
+|---|---|---|
+| Windows x64 | Windows 10/11 | `EchoLRC-0.4.0-win64-setup.exe`（NSIS 安装包，含 GUI、CLI、tiny 模型、FFmpeg）、便携目录 `dist-win/EchoLRC/` |
+| Linux x64 | glibc ≥ 2.28（Ubuntu 20.04+ / Debian 10+ 等） | `echolrc_0.4.0_amd64.deb`、`echolrc-0.4.0-1.x86_64.rpm`（CLI） |
+| Linux ARM64 | glibc ≥ 2.28 | `echolrc_0.4.0_arm64.deb`、`echolrc-0.4.0-1.aarch64.rpm`（CLI，GLIBC 2.28） |
+| Android arm64-v8a | Android 8.0（API 26）及以上，目标 API 36 | `EchoLRC-0.4.0-arm64-v8a-debug.apk`（侧载） |
+
+> Linux 桌面 GUI 源码位于 `src/gui/`，使用同一套 Qt6 Widgets 代码，需在 Linux 目标环境用 Qt6 工具链自行编译（Windows 上用 Zig 交叉编译 CLI 已验证；Linux GUI 本机未实测，见「测试与验证状态」）。
+
+## 安装与快速开始
+
+### Windows
+
+1. 运行 `dist/EchoLRC-0.4.0-win64-setup.exe`（当前用户安装，无需管理员权限）。
+2. 选择组件（默认全选）：桌面应用、内置 tiny 模型、内置 FFmpeg、命令行工具、说明与许可证。
+3. 双击桌面或开始菜单的 **EchoLRC**，拖入音频，点击「开始识别」。
+4. 识别完成后点击时间轴字幕块或表格行进行校对，再点击「重新导出」。
+
+便携使用：直接解压/复制 `dist-win/EchoLRC/` 到任意目录，运行 `EchoLRC.exe` 或 `echolrc-cli.exe`。`ffmpeg/` 与 `models/` 与可执行文件同目录即可被自动发现。
+
+### Linux
+
+```bash
+sudo apt install ./echolrc_0.4.0_amd64.deb      # Debian / Ubuntu
+sudo dnf install ./echolrc-0.4.0-1.x86_64.rpm   # Fedora / RHEL 系
+echolrc doctor
+echolrc models
+echolrc transcribe song.mp3 --language zh --formats all
+```
+
+Deb 会依赖系统 `ffmpeg`；RPM 需要先启用合适的第三方仓库（如 RPM Fusion）以获得 ffmpeg。安装脚本会提示。
+
+### Android
+
+```bash
+adb install -r dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk
+```
+
+打开后首次启动会自动把内置 tiny 模型复制到应用私有目录；点「＋ 音频」用系统文件选择器（SAF）选 MP3/WAV/FLAC/M4A，选择模型和语言后点「▶ 开始识别」。详见 [Android 用法](#android-用法)。
+
+## CLI 用法
+
+`echolrc-cli`（Linux 上符号链接为 `echolrc`）：
+
+```text
+echolrc transcribe <音频文件> [选项]       识别单个文件并导出歌词/字幕
+echolrc batch <文件夹> [选项]              批量识别文件夹（递归）
+echolrc lrc <文件.lrc> [--out <dir>]       把已有 LRC 转成 SRT/VTT/TXT
+echolrc embed <音频.mp3> <文件.lrc>        将 LRC 同步歌词写入 MP3 ID3v2（USLT+SYLT）
+echolrc inspect <音频.mp3>                 读取 MP3 中已内嵌的 USLT/SYLT
+echolrc models [--dir <models>]            列出模型及分级建议
+echolrc import <模型文件> [--dir <models>]  导入本地模型（复制，不联网）
+echolrc engines                            列出 ASR 引擎及可用状态
+echolrc config show | set <key>=<value>    查看/修改本地配置
+echolrc doctor                             显示环境信息与自检
+echolrc --version
+```
+
+识别常用选项：
+
+| 选项 | 说明 |
+|---|---|
+| `--model <path>` | 本地模型路径（whisper.cpp 使用 `ggml-*.bin`） |
+| `--engine <id>` | `whisper.cpp`（内置）、`sherpa-onnx`、`faster-whisper`（后两者为本地外部适配器） |
+| `--language <lang>` | `zh`、`en`、`yue`、`ja`、`ko`… 或 `auto` |
+| `--formats <list>` | `lrc,srt,vtt,txt` 或 `all`，默认全部四种 |
+| `--out <dir>` | 输出目录（默认与音频同目录） |
+| `--embed` | 同时把同步歌词写入 MP3（自动备份 `*.bak`） |
+| `--no-backup` | 写入 MP3 前不创建备份 |
+| `--offset <seconds>` | 整体时间轴偏移（可负） |
+| `--translate` | whisper.cpp 翻译为英文 |
+| `--denoise` | FFmpeg `afftdn` 降噪 |
+| `--normalize` | FFmpeg `loudnorm` 响度归一化 |
+| `--max-chars <n>` | 超过 n 个字符的句子按时间比例切分（UTF-8 码点计数） |
+| `--threads <n>` | 推理线程数（默认全部逻辑线程） |
+| `--prompt <text>` | initial prompt（可作为热词/上下文提示） |
+| `--ffmpeg <path>` | 指定 FFmpeg 路径（或环境变量 `ECHOLRC_FFMPEG`） |
+| `--gpu` | 使用 GPU（仅当以 Vulkan/CUDA 构建时有效） |
+| `--quiet` | 不打印进度 |
+
+示例：
+
+```bash
+# 中文歌曲识别，并写入 MP3 同步歌词
+echolrc transcribe "夜曲.mp3" --model ggml-small-q5_0.bin --language zh --embed --out ./lyrics
+
+# 整个专辑批量识别，输出全部格式，单句最多 26 个字符
+echolrc batch "D:/Music/Album" --model ggml-small-q5_0.bin --language zh --formats all --max-chars 26
+
+# 校对后的 LRC 转为字幕
+echolrc lrc lyrics/夜曲.lrc --out lyrics/subs --formats srt,vtt,txt
+
+# 仅把已有 LRC 写入 MP3（ID3v2.4 SYLT + USLT），然后回读验证
+echolrc embed "夜曲.mp3" lyrics/夜曲.lrc
+echolrc inspect "夜曲.mp3"
+```
+
+配置保存在：
+
+- Windows：`%APPDATA%\EchoLRC\config.json`
+- Linux：`$XDG_CONFIG_HOME/echolrc/config.json` 或 `~/.config/echolrc/config.json`
+
+可用 `echolrc config set threads=8 embedMp3=true language=zh formats=lrc,srt` 修改。模型查找顺序：可执行文件旁 `models/` → `resources/models/` → 共享目录 → 当前目录 → 配置目录。
+
+## 桌面 GUI 用法
+
+- **添加任务**：点击「＋ 音频文件」「文件夹」，或把文件/文件夹直接拖进窗口。
+- **识别参数**：手动选择推理引擎、本地模型、识别语言、CPU 线程；勾选导出格式、MP3 内嵌、备份、降噪、归一化、GPU、翻译。引擎下方显示说明与不可用原因，模型分级（轻量级/均衡级/高精度级/中文专属）与设备建议实时提示。
+- **任务队列**：串行处理，进度条实时更新；支持暂停/继续（暂停后不再领取新任务）、清空、移除、失败重试（库层支持）。
+- **播放器**：本地试听所选任务音频，拖动进度条定位。
+- **时间轴**：每个分段绘制为字幕块；点击选中对应表格行，悬停显示时间与文本。
+- **歌词校对**：双击「开始 / 结束 / 歌词文本」直接编辑；「合并下一句」「拆分」「整体偏移」按钮；修改保存在内存中，点「重新导出」写出所有已选格式。
+- **导入模型**：选择任意本地 `ggml-*.bin`（或 `.onnx`/`.gguf`）复制到本地模型库；不联网、不删除已有同名冲突（自动改名为 `name-1.bin`）。
+- **导入 LRC**：可把已有 LRC 作为「已完成任务」载入，继续校对并重新导出。
+- **导出到其他文件夹**：只写文本文件，不修改原音频。
+- **帮助 → 环境诊断 / 关于**：显示 FFmpeg、核心能力、模型目录。
+
+界面为深色现代风格（Fusion + 样式表，不依赖系统主题），在 Windows 下已截图验证渲染。
+
+## Android 用法
+
+- **零权限导入**：使用系统 SAF（Storage Access Framework）选音频，不需要 `READ_MEDIA_AUDIO` 权限。
+- **模型**：首次启动自动复制内置 `ggml-tiny-q5_1.bin` 到 `/data/data/com.lymemm.echolrc/files/models/`；点「导入模型」可从本地存储导入其他 `ggml-*.bin`。
+- **识别**：点「▶ 开始识别」后在 `RecognizeService` 前台服务（常驻通知）串行处理队列；离开应用后仍继续，规避后台限制。Android 13+ 的通知权限为可选，拒绝不影响前台服务。
+- **语音处理**：`MediaBridge.convertToWav` 通过内置 `libffmpeg.so` 解码 MP3/WAV/FLAC/M4A 并重采样为 16kHz 单声道 16bit PCM；`NativeCore.transcribeWav` 在 JNI 中调用 whisper.cpp。
+- **歌词校对**：点击任务的「校对歌词」逐句编辑时间（`mm:ss.xx` 或 `hh:mm:ss`）与文本，保存后自动重新导出。
+- **导出到文件夹**：点击「导出到文件夹」通过系统目录选择器（SAF）把 LRC/SRT/VTT/TXT 写入用户选择的文件夹；若启用 MP3 内嵌，还会把写入 USLT+SYLT 后的 MP3 副本（`<标题>.tagged.mp3`）导出到该文件夹（应用不会直接改写 SAF 中的原文件）。
+- **任务控制**：暂停/继续、取消全部、清除已完成；应用被系统杀掉后重启，中断的「运行中」任务自动标记为失败并保留已完成结果。
+- **语言与格式**：Spinner 选择 `auto/zh/en/yue/ja/ko` 与 5 组导出格式；勾选「写入 MP3 歌词」。
+- **设备建议**：手机不推荐 large 系列；推荐 tiny/base 或 small-Q5；线程数上限默认 6。
+
+> 注意：内置引擎是 whisper.cpp；若导入 `.onnx`（SenseVoice/Paraformer）模型，当前 Android 版本不会自动用 sherpa-onnx 推理，需要用扩展适配器（桌面）或在后续版本加入 ONNX 运行时。
+
+## 模型管理与分级
+
+模型全部由用户手动提供，**程序不包含任何模型下载代码**。本地导入时：
+
+- whisper.cpp：`ggml-*.bin`（官方量化模型，如 `ggml-tiny-q5_1.bin`、`ggml-small-q5_0.bin`、`ggml-medium-q5_0.bin`、`ggml-large-v3-turbo-q5_0.bin`）
+- sherpa-onnx：`*.onnx`（例如 SenseVoiceSmall、Paraformer 的模型目录）
+- 其他：`.gguf` 等（仅提示，不保证兼容）
+
+分级规则（`classifyModel`）：
+
+| 文件名包含 | 分级 | 建议 |
+|---|---|---|
+| `tiny`、`base` | 轻量级 | 老旧设备、快速预览 |
+| `small`、`medium` | 均衡级 | 全设备通用主力 |
+| `large` | 高精度级 | 仅桌面高配；移动端不推荐 |
+| `sensevoice`、`sense-voice`、`paraformer` | 中文专属 | 中文识别增强（需 sherpa-onnx 适配） |
+| 其他/`.onnx` | 其他/均衡 | 提示用户确认 |
+
+`importModel` 复制模型到模型库；如果同名文件已存在且不是同一文件，自动命名为 `name-1.ext`，不会覆盖用户已有模型。`scanModels` 列出 `.bin`、`.onnx`、`.gguf` 并跳过 tokenizer 文件。
+
+内置 tiny 模型：`resources/models/ggml-tiny-q5_1.bin`（30.7 MB，来自 whisper.cpp 官方 Hugging Face 仓库；许可见 `THIRD_PARTY_NOTICES.md`）。该模型用于开箱即用的轻量快速识别，识别效果有限（实测中文带繁体输出，英文约 9 秒音频输出 1 段）。更高精度请导入 small/medium 等模型。
+
+## ASR 引擎
+
+| 引擎 | 状态 | 说明 |
+|---|---|---|
+| **whisper.cpp** | ✅ 内置真实推理 | MIT；Windows/Linux/Android 共用 C++ 核心；FFmpeg 预处理 → 16k 单声道 → 5 分钟分块 → whisper_full（beam search，带时间戳）→ 时间轴归一化。我们实测了 tiny Q5_1 模型对中英文 WAV/MP3/M4A 的本地识别 |
+| **sherpa-onnx** | ⚠️ 外部适配器 | 设置环境变量 `ECHOLRC_SHERPA_CMD` 指向本地推理程序，按 [docs/ENGINES.md](docs/ENGINES.md) 协议接收 `--input --model --language --output-json` |
+| **faster-whisper / WhisperX** | ⚠️ 外部适配器（仅桌面） | 设置 `ECHOLRC_FASTER_WHISPER_CMD`；Android 不提供，桌面也需用户自备本地 Python 环境与模型 |
+
+引擎完全解耦：UI 与服务层只调用 `transcribeFile` / `transcribeStandardWav` 标准接口，新增引擎只需实现外部命令协议或内部 `runWhisperEngine` 风格适配器。程序不会自动切换引擎，由用户手动选择。未配置扩展适配器时，`echolrc engines` 会显示原因。
+
+## 输出格式与 MP3 内嵌歌词
+
+- **LRC**：`[mm:ss.xx]文本`，可选元信息 `[ti:] [ar:] [al:] [by:] [offset:毫秒]`；解析支持一行多时间标签、`[mm:ss:xx]` 旧式百分秒、`hh:mm:ss.xxx`。时间单位精确到 10ms。
+- **SRT**：标准 `序号 / hh:mm:ss,mmm --> hh:mm:ss,mmm / 文本`，空行分隔。
+- **VTT**：`WEBVTT` 头 + `hh:mm:ss.mmm`，文本中 `& < >` 转义。
+- **TXT**：UTF-8 带 BOM，每行一句。
+- **MP3 内嵌**：TagLib 2.1.1 写入 ID3v2.4，同时写
+  - `USLT`（UnsynchronizedLyricsFrame）：完整 LRC 文本（`description=EchoLRC`，UTF-8）
+  - `SYLT`（SynchronizedLyricsFrame）：绝对毫秒时间戳 + 歌词（type=Lyrics）
+  - 写前将原 MP3 复制为 `.bak`（不覆盖已有备份，自动编号）；写入失败会报错；旧 SYLT 会被替换。
+  - 用 `echolrc inspect` 读取验证（本机实测中文 2 句 MP3：USLT 存在、SYLT 2 句，时间/文本正确）。
+
+非 MP3 文件启用内嵌会返回中文错误；Android 导出时对非 MP3 会跳过并说明。
+
+## 隐私与离线声明
+
+- **无网络代码**：核心、CLI、Qt GUI、Android 均不调用 HTTP/socket；Android Manifest 不声明 `INTERNET`，只声明 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`（与 AndroidX 自动加入的内部权限）。
+- **无账号、无遥测、无广告、无远程开关、无内容审查**。
+- **数据只在本机**：Windows 配置在 `%APPDATA%\EchoLRC`，音频输出写在用户选择的目录；Linux 输出在 `--out` 或音频同目录，配置在 `~/.config/echolrc`；Android 全部在应用私有目录 `/data/data/com.lymemm.echolrc/files`，导出才经 SAF 写入用户选择的文件夹。
+- **临时文件**：预处理 WAV 写在系统临时目录的 `echolrc-<pid>-<timestamp>` 目录，识别结束即删除；如果系统 TEMP 不可写，会回退到当前目录 `echolrc-tmp-<pid>`。Android 工作目录在 `files/work/<任务id>`。
+- **模型**：只来自内置资产或用户手动导入；不下载。
+
+## 从源码构建
+
+**完整、逐步骤的环境/配置/编译/运行/测试/打包说明见 [docs/BUILD.md](docs/BUILD.md)。** 快速版本：
+
+### 环境要求
+
+| 平台 | 工具 |
+|---|---|
+| Windows 核心+CLI | Visual Studio 2022（MSVC 14.4x）、CMake 3.20+、Ninja、FFmpeg（PATH）；或者 Qt 自带 MinGW 13.1 工具链（我们最终交付使用 MinGW 构建 GUI 与 CLI） |
+| Windows GUI | Qt 6.10+（实测 6.11.2 mingw_64，含 Widgets、Multimedia、Network）、MinGW 13.1、CMake 3.30+、Ninja、`windres`/`rc.exe`、`windeployqt` |
+| Linux 构建 | GCC 11+ / Clang、CMake、Ninja、FFmpeg、Qt6（仅 GUI）；或 Windows 上用 Zig 0.15.1 交叉编译 CLI（本项目实际使用） |
+| Android | JDK 17+（实测 JDK 25）、Android SDK（compileSdk 37，build-tools 36.0.0+）、NDK 27.2.12479018、Gradle 9.8.1（wrapper 自带）、CMake 3.30+、Ninja |
+| 打包 | NSIS 3.x、nFPM 2.49.2、Python 3.10+（打包脚本仅标准库） |
+
+第三方源码全部内嵌在 `third_party/`（whisper.cpp、ggml、TagLib 2.1.1、utfcpp、nlohmann/json）以及预编译 Android FFmpeg（`third_party/ffmpeg-android/`）。**无需联网获取源码依赖**。
+
+### Windows 构建（实测路径）
+
+```powershell
+# 1) 核心库 + CLI（MSVC + Ninja）
+cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DECHOLRC_BUILD_GUI=OFF -DECHOLRC_BUILD_TESTS=ON
+cmake --build build-win --target echolrc-cli echolrc-tests -j 8
+build-win\echolrc-tests.exe
+build-win\echolrc-cli.exe doctor
+
+# 2) GUI（MinGW + Qt6）
+cmake -S . -B build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_PREFIX_PATH=D:/Qt/6.11.2/mingw_64 `
+  -DECHOLRC_BUILD_TESTS=OFF
+cmake --build build-gui --target echolrc-gui echo-cli -j 8
+```
+
+Qt 的 MinGW 工具链需要把 `D:\Qt\Tools\mingw1310_64\bin`、`D:\Qt\6.11.2\mingw_64\bin`、`D:\Qt\Tools\CMake_64\bin`、`D:\Qt\Tools\Ninja` 加入 PATH。若路径含中文/`&`，Gradle、windres、CMake 子进程可能失败，建议把工程克隆到纯 ASCII 路径再构建（如 `E:\dev\echolrc`）。
+
+### Android 构建
+
+```bash
+# 1) Gradle 源码 + Java + JNI
+cd android
+./gradlew --offline assembleDebug     # 或在线补齐 Maven 依赖后 assembleDebug
+# 产物：android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+JNI/原生库需要先由 Android NDK 的 CMake 构建，再把 `.so` 与模型复制到 `android/app/src/main/jniLibs/arm64-v8a/` 与 `assets/models/`（`android/app/src/main/jni/CMakeLists.txt` 通过 `add_subdirectory` 复用仓库根 `CMakeLists.txt` 构建 `libasrcore.so` 和 `libecholrc_jni.so`，链接 `third_party/ffmpeg-android/lib/libffmpeg.so`）。完整步骤见 [docs/BUILD.md](docs/BUILD.md) 与 [docs/ANDROID_BUILD.md](docs/ANDROID_BUILD.md)。
+
+> 注意：Gradle wrapper 对含 `&` 的 Windows 路径会解析失败（`gradlew.bat` 引号问题）。把 `android/` 复制到 ASCII 路径（例如 `E:\android_build`）后运行即可，本仓库就是这样完成 APK 构建的。
+
+### Linux（CLI 实测路径：Zig 交叉编译）
+
+```powershell
+# 在 Windows 上用 Zig 交叉编译（本机无 WSL/Docker 时的路径）
+$env:ZIG_EXE = "C:\tools\zig\zig-x86_64-windows-0.15.1\zig.exe"
+$env:ZIG_GLOBAL_CACHE_DIR = "C:\zig-cache\global"; $env:ZIG_LOCAL_CACHE_DIR = "C:\zig-cache\local"
+$env:TEMP = "C:\zig-cache\tmp"; $env:TMP = "C:\zig-cache\tmp"
+cmake -S . -B build-linux -G Ninja `
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchains/zig-linux-x86_64.cmake" `
+  -DCMAKE_BUILD_TYPE=Release -DECHOLRC_BUILD_GUI=OFF -DECHOLRC_BUILD_TESTS=OFF
+cmake --build build-linux --target echolrc-cli -j 8
+```
+
+ARM64 用 `cmake/toolchains/zig-linux-aarch64.cmake`，并加 `-DGGML_CPU_REPACK=OFF`（Zig aarch64 下 ggml 的 ARM repack 内核与通用 repack 存在重复符号，已实测规避）。更推荐在真实 Linux 机器上用 GCC/Clang 原生编译。
+
+### 生成安装包
+
+```powershell
+# Windows：先布置 dist-win/EchoLRC，再运行 NSIS
+# （详见 docs/PACKAGING.md，脚本 scripts/windows/package.ps1）
+
+# Linux：nfpm + Python 打包脚本
+python scripts/linux/build_packages.py `
+  --x86-cli build-linux/echolrc-cli `
+  --arm64-cli build-linux-arm64/echolrc-cli `
+  --models resources/models --out dist/linux --nfpm "C:\tools\nfpm.exe"
+```
+
+## 测试与验证状态
+
+**已在本机实际验证：**
+
+| 测试 | 结果 |
+|---|---|
+| 核心单元测试 `echolrc-tests`（时间格式 LRC/SRT/VTT/TXT、LRC 解析往返、偏移/合并/拆分/长句切分/归一化、模型分级、配置往返、模型导入、导出、诊断） | ✅ 全部通过（`全部单元测试通过`） |
+| 真实 whisper.cpp 推理（Windows 内置源码，ggml-tiny-q5_1.bin） | ✅ 中文 MP3（4.85s）识别 2 句：「今天天氣很好」「我們一起去公園散步吧」；英文 M4A（9.35s）识别输出 1 段；WAV/FLAC 也支持（FFmpeg 路径已测试） |
+| MP3 ID3v2 USLT + SYLT 写入/读取 | ✅ `echolrc embed` 写入后 `echolrc inspect` 回读 USLT 全文 + SYLT 2 句时间/文本；生成 `*.bak` |
+| Windows GUI 渲染 | ✅ 使用 `--screenshot docs/screenshots/gui-main.png`（1420×880）渲染；逐像素检查确认任务列表、参数区、时间轴字幕块（31945 个蓝色像素）、歌词表均有内容。无可用 vision 模型，未做人工观感评审 |
+| Windows 安装包 | ✅ NSIS 3.11 编译成功（94.6 MB），包含 GUI/CLI、内置模型、FFmpeg、文档、卸载程序；结构可用 7-Zip 类工具检查。⚠️ **静默安装验证在当前受限环境挂起**（安装器进程未在 25s 内退出），未完成安装→运行→卸载的自动化验证，建议在普通桌面环境手动双击验证 |
+| Android APK 构建 | ✅ Gradle 9.8.1 + AGP 9.4.1 + compileSdk 37 + NDK r27 构建成功（53.3 MB）；`aapt dump badging` 确认权限清单（**无 INTERNET**）、原生码 `arm64-v8a`；确认 APK 含 4 个原生库与内置模型；`apksigner verify` 通过（debug 签名） |
+| Linux x86_64 ELF | ✅ Zig 交叉编译成功，ELF64 x86_64，glibc 需求 ≤2.28 |
+| Linux ARM64 ELF | ✅ Zig 交叉编译成功（`-DGGML_CPU_REPACK=OFF`），ELF64 AArch64（machine=183） |
+| Linux deb/rpm | ✅ 4 个包生成成功；解析 deb（ar + control.tar.gz）确认架构 amd64/arm64、依赖 ffmpeg、postinst、文件清单（`/usr/bin/echolrc-cli`、`/usr/bin/echolrc` 符号链接、`/usr/share/echolrc/models/ggml-tiny-q5_1.bin`、文档）；rpm 有合法 lead/header、x86_64/aarch64 字符串。⚠️ 未在真实 Linux 上运行 `dpkg -i` / `dnf install`（本机无 Linux 环境、无 WSL/Docker、VMware 虚拟机需要密码未能登录） |
+
+**未完成 / 未实测：**
+
+- Linux 上实际运行 CLI、GUI、deb/rpm 安装与卸载（仅校验 ELF 架构与包结构）。
+- Windows 安装器的静默安装/卸载自动化（见上）。
+- Android 真机/模拟器运行与界面截图（本机有 AVD 系统镜像但 `avdmanager` 要求 JDK 17 并受阻；没有连接的真机）。APK 仅做了构建与静态校验。
+- sherpa-onnx / faster-whisper 实际推理（仅实现了外部适配器协议与状态展示，未随附推理程序）。
+- 人声分离真实运行（仅接口/配置占位）。
+- Linux GUI 的编译与运行。
+
+## 打包与发布
+
+- Windows：`packaging/windows/installer.nsi`（NSIS MUI2），产物 `dist-win/EchoLRC-0.4.0-win64-setup.exe`；当前副本在 `dist/EchoLRC-0.4.0-win64-setup.exe`。
+- Linux：`scripts/linux/build_packages.py`，产物在 `dist/linux/`：`echolrc_0.4.0_amd64.deb`、`echolrc_0.4.0_arm64.deb`、`echolrc-0.4.0-1.x86_64.rpm`、`echolrc-0.4.0-1.aarch64.rpm`、`SHA256SUMS-linux.txt`。
+- Android：`dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk`（debug 签名；发布前请换成自己的 release keystore）。
+- 校验和见 `dist/SHA256SUMS.txt`。
+- Git 标签：本地仓库有 `v0.4.0-src`（核心源码阶段）与 `v0.4.0`（完整交付）。发布脚本/CI 示例见 `.github/workflows/` 与 [docs/RELEASE.md](docs/RELEASE.md)。
+- 本地仓库远端建议：`git remote add origin https://github.com/lymemm/EchoLRC.git && git push -u origin main --tags`。
+
+## 目录结构
+
+```
+├─ CMakeLists.txt                 顶层 CMake（核心库、服务层、CLI、测试、Qt GUI、安装规则）
+├─ include/echolrc/echolrc.h      唯一公共 C++ 接口
+├─ src/
+│  ├─ core/                       时间轴、模型分级/配置、FFmpeg 进程、whisper.cpp、外部引擎、MP3 标签
+│  ├─ service/task_queue.*        应用服务层任务队列
+│  ├─ cli/main.cpp                echolrc-cli
+│  └─ gui/                        Qt6 Widgets 桌面端（MainWindow、TimelineView、main）
+├─ android/                       Android Gradle 工程（Java UI + JNI C++）
+│  └─ app/src/main/jni/           echolrc_jni.cpp、media_ffmpeg.cpp、CMakeLists.txt
+├─ third_party/                   whisper.cpp、ggml、taglib、utfcpp、nlohmann、ffmpeg-android（源码/库内嵌）
+├─ resources/models/              ggml-tiny-q5_1.bin（内置默认轻量模型）
+├─ resources/windows/             ICO/PNG 图标、app.rc、app.res
+├─ tests/unit_tests.cpp           无依赖 C++ 单元测试 + tests/fixtures/（SAPI 合成中英文语音）
+├─ cmake/toolchains/              Zig Linux x86_64 / aarch64 工具链
+├─ scripts/                       各平台构建/打包辅助脚本
+├─ packaging/windows/installer.nsi
+├─ docs/                          构建、架构、引擎协议、Android、打包、测试、发布文档与截图
+├─ dist/                          最终安装包与校验和（不在 git 中）
+├─ dist-win/                      Windows 便携暂存目录（不在 git 中）
+└─ tools/                         早期本机构建批处理（含本机路径，不建议直接复用；见 scripts/）
+```
+
+## 已知限制与路线图
+
+- `libasrcore` 以静态库提供（Android 上为共享库），公共 API 覆盖时间轴、识别、导出、标签；Qt GUI 直接调用核心库，未单独拆出脚本化 GUI 服务。
+- 识别分段来自 whisper.cpp 的句级时间戳；词级对齐（WhisperX）尚未内置。
+- 5 分钟分块目前无重叠；长音频时间戳依赖 whisper.cpp 每块的 10ms 精度时间戳与统一偏移，尚无跨块全局校准优化。
+- 人声分离/热词词典（prompt 可用）/GPU CUDA 需用户自行配置与构建（`ECHOLRC_WITH_VULKAN=ON` 或外部 faster-whisper）。
+- 当前 Linux 交付仅 CLI；GUI 源码可跨平台编译但未在本机产出 Linux 包。
+- Windows 内置 FFmpeg 为 GPL 共享构建（不是因为需要 GPL 组件，而是 BtbN 仅提供 GPL 预编译共享版）。如需要完全 LGPL，可自行替换同目录 DLL 与 ffmpeg.exe。
+- Android 为 debug 签名、debuggable 构建；发布到应用商店前需要 release 签名与 `assembleRelease`。
+- 未在真实手机/平板、真实 Linux 桌面测试。
+- 模型质量：tiny 模型输出可能为繁体中文或漏句，请导入更大的模型并人工校对。
+
+## 许可协议
+
+- EchoLRC 本体：**GPL-3.0-or-later**，见 [LICENSE](LICENSE)。
+- 第三方组件与许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 本软件仅提供本地技术工具能力，用户使用行为、音频内容责任归用户本人。

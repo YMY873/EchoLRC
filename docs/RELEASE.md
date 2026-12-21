@@ -1,0 +1,74 @@
+# EchoLRC 发布流程
+
+## 0. 版本与标签约定
+
+- 语义化版本：`0.4.0`。源码内 `include/echolrc/echolrc.h` 的 `kVersion`、`CMakeLists.txt` 的 `project(VERSION)`、`packaging/windows/installer.nsi` 的 `APP_VERSION`、`resources/windows/app.rc` 的版本、`android/app/build.gradle.kts` 的 `versionName/versionCode`、`scripts/linux/build_packages.py` 的 `VERSION` 需同步。
+- 标签：`v0.4.0-src`（核心源码阶段）；`v0.4.0`（完整交付）。下一版本在完成全部验证后打 `vX.Y.Z`。
+
+## 1. 本地发布脚本（无需网络）
+
+```powershell
+# 清理并重新构建各产物（按 BUILD.md 步骤），然后：
+python scripts\linux\build_packages.py --x86-cli <build-linux>/echolrc-cli --arm64-cli <build-linux-arm64>/echolrc-cli --models resources\models --out dist\linux --nfpm <nfpm.exe>
+# Windows：在与 dist-win/EchoLRC 同级的 ASCII 路径运行 NSIS（见 PACKAGING.md）
+Copy-Item <ascii>/dist-win/EchoLRC-0.4.0-win64-setup.exe dist\
+Copy-Item <android>/app/build/outputs/apk/debug/app-debug.apk dist\android\EchoLRC-0.4.0-arm64-v8a-debug.apk
+# 更新 dist/SHA256SUMS.txt（见 PACKAGING.md §4）
+git tag -a v0.4.0 -m "EchoLRC v0.4.0 首个可交付版本"
+git push origin main --tags
+```
+
+`dist/` 不提交源码树，作为 GitHub Release 资产上传。
+
+## 2. GitHub 仓库与 Release（需 GitHub 账号授权）
+
+本机执行环境没有有效的 GitHub 登录 token（凭据管理器中旧 token 返回 401），因此仓库初始化、阶段提交、标签均在本目录 `.git` 完成；按以下步骤在有授权后发布：
+
+1. 在 https://github.com/new 创建 **公开** 仓库 `EchoLRC`（Owner 选择 `lymemm`；不要 Initialize README/.gitignore/license）。
+2. 本地：
+
+```powershell
+git remote add origin https://github.com/lymemm/EchoLRC.git
+gh auth login --web        # 或使用 Personal Access Token / Git Credential Manager 弹出浏览器登录
+git push -u origin main
+git tag --list
+git push origin --tags
+```
+
+如果 `git push` 提示 `Invalid username or token`，检查是否残留凭据：GitHub Desktop/VS 的旧凭据可能已失效，用 `git credential-manager reject https://github.com` 后重新 `git credential-manager login`。
+
+3. 创建 Release（网页或 gh CLI）：
+
+```powershell
+gh release create v0.4.0 --repo lymemm/EchoLRC --title "EchoLRC v0.4.0 — 纯本地离线音频转文字与歌词生成" --notes-file docs\RELEASE_NOTES.md `
+  dist\EchoLRC-0.4.0-win64-setup.exe `
+  dist\linux\echolrc_0.4.0_amd64.deb dist\linux\echolrc_0.4.0_arm64.deb `
+  dist\linux\echolrc-0.4.0-1.x86_64.rpm dist\linux\echolrc-0.4.0-1.aarch64.rpm `
+  dist\android\EchoLRC-0.4.0-arm64-v8a-debug.apk dist\SHA256SUMS.txt
+```
+
+或网页：Repository → Releases → Draft a new release → Choose tag `v0.4.0` → Attach binaries。
+
+4. 验证：`git ls-remote https://github.com/lymemm/EchoLRC.git`、打开仓库页面确认中英文 README 渲染与 Release 资产齐全。
+
+## 3. 自动化 CI（`.github/workflows/build.yml`）
+
+仓库附带 CI 工作流示例（未在本机运行）：Ubuntu 任务原生编译 Linux CLI 并调用 nFPM 生成 deb/rpm；Windows 任务用 Chocolatey/Scoop 安装 Qt、NSIS、nFPM，可按脚本步骤构建安装包；Android 任务安装 JDK 17、SDK 36/37 与 NDK 27，构建 APK。上传 artifacts 到工作流或由 tag 触发 Release。首次运行可能需要根据 runner 镜像调整软件版本/路径。本地无有效 GitHub 凭据，未推送触发。
+
+## 4. 发布前检查清单
+
+- [ ] `echolrc-tests` 全部通过
+- [ ] 真实音频端到端识别通过（中文 MP3 / 英文 M4A）
+- [ ] `echolrc embed` + `inspect` 回读 USLT/SYLT 通过
+- [ ] Windows 安装包在干净 Windows VM 安装、启动、卸载
+- [ ] deb/rpm 在干净 Debian/Ubuntu 与 Fedora 安装、运行、卸载
+- [ ] APK 在 arm64 真机/模拟器安装、授权流程、识别、导出、MP3 标签
+- [ ] 无 INTERNET 权限（aapt）、无遥测/网络调用（代码审查与抓包）
+- [ ] 许可证原件与第三方声明、源码可用性（GPL 合规）
+- [ ] Release 资产与 `dist/SHA256SUMS.txt` 一致
+- [ ] README 中英文同步
+
+## 5. 回滚 / 撤回
+
+- 删除/编辑 GitHub Release 资产不会使旧标签失效；如需 yank 某版本，可将 release 标为 draft 或删去 tag，并发布新补丁版本。
+- 各安装包可重复从标签源码按 [BUILD.md](BUILD.md) 重建。

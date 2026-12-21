@@ -1,0 +1,140 @@
+; EchoLRC Windows 安装包脚本（NSIS 3.x，Modern UI 2）
+; 构建：makensis /INPUTCHARSET UTF8 packaging\windows\installer.nsi
+; 依赖：dist-win\EchoLRC 由 scripts/windows/stage.ps1 生成
+!include "MUI2.nsh"
+!define ROOT ${__FILEDIR__}\..\..
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
+
+!define APP_NAME "EchoLRC"
+!define APP_VERSION "0.4.0"
+!define APP_PUBLISHER "lymemm"
+!define APP_URL "https://github.com/lymemm"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLRC"
+
+Name "${APP_NAME}"
+OutFile "${ROOT}\dist-win\EchoLRC-${APP_VERSION}-win64-setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\EchoLRC"
+InstallDirRegKey HKCU "Software\EchoLRC" "InstallDir"
+RequestExecutionLevel user
+Unicode true
+SetCompressor /SOLID lzma
+SetCompressorDictSize 64
+BrandingText "EchoLRC · 离线音频转文字与歌词生成"
+
+VIProductVersion "0.4.0.0"
+VIAddVersionKey "ProductName" "EchoLRC"
+VIAddVersionKey "CompanyName" "lymemm"
+VIAddVersionKey "ProductVersion" "${APP_VERSION}"
+VIAddVersionKey "FileVersion" "${APP_VERSION}"
+VIAddVersionKey "FileDescription" "EchoLRC offline audio transcription and lyric generation"
+VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
+
+!define MUI_ICON "${ROOT}\resources\windows\app.ico"
+!define MUI_UNICON "${ROOT}\resources\windows\app.ico"
+!define MUI_ABORTWARNING
+!define MUI_FINISHPAGE_RUN "$INSTDIR\EchoLRC.exe"
+!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\README.md"
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "查看使用说明 (README)"
+!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_LICENSE "${ROOT}\LICENSE"
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "English"
+
+LangString DESC_SecApp ${LANG_SIMPCHINESE} "EchoLRC 桌面应用（Qt 界面 + 内置 whisper.cpp 本地识别）。完全离线，无需网络。"
+LangString DESC_SecApp ${LANG_ENGLISH} "EchoLRC desktop application (Qt UI + built-in whisper.cpp local inference). Fully offline."
+LangString DESC_SecModel ${LANG_SIMPCHINESE} "内置 whisper.cpp tiny Q5_1 模型（约 31 MB），开箱即用。取消后仍可在应用内手动导入其他模型。"
+LangString DESC_SecModel ${LANG_ENGLISH} "Built-in whisper.cpp tiny Q5_1 model (~31 MB) so the app works out of the box. You can import other local models later."
+LangString DESC_SecFFmpeg ${LANG_SIMPCHINESE} "内置 FFmpeg（GPL 共享构建），用于 MP3/WAV/FLAC/M4A 解码与 16kHz 单声道标准化。"
+LangString DESC_SecFFmpeg ${LANG_ENGLISH} "Bundled FFmpeg (GPL shared build) for decoding MP3/WAV/FLAC/M4A into 16 kHz mono PCM."
+LangString DESC_SecCli ${LANG_SIMPCHINESE} "命令行工具 echolrc-cli：批量识别、导出 LRC/SRT/VTT/TXT、写入 MP3 内嵌歌词。"
+LangString DESC_SecCli ${LANG_ENGLISH} "Command-line tool echolrc-cli: batch transcription, LRC/SRT/VTT/TXT export and MP3 ID3v2 lyrics."
+LangString DESC_SecDocs ${LANG_SIMPCHINESE} "使用说明与开源许可证。"
+LangString DESC_SecDocs ${LANG_ENGLISH} "README and open-source licence notices."
+
+Section "EchoLRC 桌面应用 (必需) / Desktop app (required)" SEC_APP
+  SectionIn RO
+  SetOutPath "$INSTDIR"
+  File /r "${ROOT}\dist-win\EchoLRC\*"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\EchoLRC"
+  CreateShortcut "$SMPROGRAMS\EchoLRC\EchoLRC.lnk" "$INSTDIR\EchoLRC.exe"
+  CreateShortcut "$SMPROGRAMS\EchoLRC\卸载 EchoLRC.lnk" "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$DESKTOP\EchoLRC.lnk" "$INSTDIR\EchoLRC.exe"
+  WriteRegStr HKCU "Software\EchoLRC" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\EchoLRC" "Version" "${APP_VERSION}"
+  ; 添加“用 EchoLRC 识别…”资源管理器右键菜单（仅当前用户）
+  WriteRegStr HKCU "Software\Classes\*\shell\EchoLRC" "" "用 EchoLRC 离线识别"
+  WriteRegStr HKCU "Software\Classes\*\shell\EchoLRC" "Icon" "$INSTDIR\EchoLRC.exe,0"
+  WriteRegStr HKCU "Software\Classes\*\shell\EchoLRC\command" "" "`$\"$INSTDIR\EchoLRC.exe`$\" `$\"%1`$\""
+SectionEnd
+
+Section "内置模型 tiny-Q5_1 / Built-in model" SEC_MODEL
+  SetOutPath "$INSTDIR\models"
+  File "${ROOT}\resources\models\ggml-tiny-q5_1.bin"
+SectionEnd
+
+Section "内置 FFmpeg / Bundled FFmpeg" SEC_FFMPEG
+  SetOutPath "$INSTDIR\ffmpeg\bin"
+  File "${ROOT}\dist-win\EchoLRC\ffmpeg\bin\ffmpeg.exe"
+  File "${ROOT}\dist-win\EchoLRC\ffmpeg\bin\ffprobe.exe"
+  File "${ROOT}\dist-win\EchoLRC\ffmpeg\bin\*.dll"
+  File "${ROOT}\dist-win\EchoLRC\ffmpeg\LICENSE.txt"
+SectionEnd
+
+Section "命令行工具 / CLI" SEC_CLI
+  SetOutPath "$INSTDIR"
+  File "${ROOT}\dist-win\EchoLRC\echolrc-cli.exe"
+SectionEnd
+
+Section "说明与许可证 / Docs" SEC_DOCS
+  SetOutPath "$INSTDIR"
+  File "${ROOT}\README.md"
+  File "${ROOT}\README.zh-CN.md"
+  File "${ROOT}\LICENSE"
+  File "${ROOT}\THIRD_PARTY_NOTICES.md"
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_APP} $(DESC_SecApp)
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_MODEL} $(DESC_SecModel)
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_FFMPEG} $(DESC_SecFFmpeg)
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_CLI} $(DESC_SecCli)
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DOCS} $(DESC_SecDocs)
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+Section "Uninstall"
+  Delete "$DESKTOP\EchoLRC.lnk"
+  Delete "$SMPROGRAMS\EchoLRC\EchoLRC.lnk"
+  Delete "$SMPROGRAMS\EchoLRC\卸载 EchoLRC.lnk"
+  RMDir "$SMPROGRAMS\EchoLRC"
+  DeleteRegKey HKCU "Software\Classes\*\shell\EchoLRC"
+  RMDir /r "$INSTDIR"
+  DeleteRegKey HKCU "Software\EchoLRC"
+  DeleteRegKey HKCU "${UNINST_KEY}"
+SectionEnd
+
+; 安装完成后写入卸载信息（估算大小）
+Function .onInstSuccess
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${APP_PUBLISHER}"
+  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "${APP_URL}"
+  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
+  WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"
+  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
+FunctionEnd

@@ -1,4 +1,4 @@
-# EchoLRC 桌面端（Qt6 Widgets）
+﻿# EchoLRC 桌面端（Qt6 Widgets）
 set(GUI_SOURCES
   main.cpp
   mainwindow.cpp
@@ -12,7 +12,8 @@ target_compile_definitions(echolrc-gui PRIVATE ECHOLRC_VERSION_STR="${PROJECT_VE
 if(WIN32)
   set_target_properties(echolrc-gui PROPERTIES WIN32_EXECUTABLE TRUE)
   # Windows 资源（图标、版本信息）由 scripts/windows 生成
-  if(EXISTS "${CMAKE_SOURCE_DIR}/resources/windows/app.rc")
-    target_sources(echolrc-gui PRIVATE "${CMAKE_SOURCE_DIR}/resources/windows/app.rc")
+  # 资源对象由 scripts/windows/build.ps1 用 windres 预先生成（避免中文路径导致 windres 预处理失败）
+  if(EXISTS "${CMAKE_SOURCE_DIR}/resources/windows/app.res")
+    target_sources(echolrc-gui PRIVATE "${CMAKE_SOURCE_DIR}/resources/windows/app.res")
   endif()
 endif()

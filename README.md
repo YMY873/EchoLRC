@@ -1,0 +1,367 @@
+# EchoLRC
+
+<p align="center">
+  <img src="resources/windows/app.png" width="120" alt="EchoLRC icon" />
+</p>
+
+<p align="center">
+  <b>100% local, offline audio-to-text, lyrics and subtitle generator</b><br/>
+  Windows x64 · Linux x64 / ARM64 · Android arm64-v8a
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/BUILD.md">Build guide</a> · <a href="docs/ARCHITECTURE.md">Architecture</a>
+</p>
+
+![EchoLRC desktop UI](docs/screenshots/gui-main.png)
+
+> Screenshot: the Qt 6 desktop app on Windows with four demo lyric lines. After a real transcription, the timeline and the grid show your own segments.
+
+## Table of contents
+
+- [What it is](#what-it-is)
+- [Features](#features)
+- [Platforms](#platforms)
+- [Install and quick start](#install-and-quick-start)
+- [CLI reference](#cli-reference)
+- [Desktop GUI](#desktop-gui)
+- [Android app](#android-app)
+- [Models and tiers](#models-and-tiers)
+- [Inference engines](#inference-engines)
+- [Output formats and embedded MP3 lyrics](#output-formats-and-embedded-mp3-lyrics)
+- [Privacy and offline guarantees](#privacy-and-offline-guarantees)
+- [Building from source](#building-from-source)
+- [Verified and not yet verified](#verified-and-not-yet-verified)
+- [Packaging and releases](#packaging-and-releases)
+- [Repository layout](#repository-layout)
+- [Limitations and roadmap](#limitations-and-roadmap)
+- [Licence](#licence)
+
+## What it is
+
+EchoLRC turns audio files (MP3, WAV, FLAC, M4A) into local, editable transcriptions and timed lyrics: TXT, LRC, SRT, VTT, plus ID3v2 USLT + SYLT lyric tags written into MP3 files. Everything runs on your device: **no cloud API, no account, no telemetry, no network permission on Android, no model-download code**.
+
+The product is deliberately positioned as **"AI first draft + human review"**. Recognition quality depends on the model you choose and the audio; the apps let you adjust timing and text line by line and re-export.
+
+Layered like the original specification:
+
+```
+UI layer (Qt desktop GUI / Android Java + JNI)
+        ↓
+Application service layer (task queue, batch dispatch, config, progress callbacks)
+        ↓
+unified core libasrcore (audio preprocessing, engine dispatch, timeline, ID3v2 tags)
+        ↓
+local resources (user models, audio files, output files)
+```
+
+## Features
+
+| Capability | Status | Notes |
+|---|---|---|
+| Fully local offline ASR with whisper.cpp | ✅ implemented, tested | vendored source, statically linked, no network calls |
+| Single-file / batch-folder transcription | ✅ | CLI recursive folders, GUI drag & drop, Android multi-select queue |
+| MP3 / WAV / FLAC / M4A input | ✅ | FFmpeg on Windows/Linux; bundled libffmpeg.so on Android |
+| 16 kHz mono 16-bit PCM preprocessing | ✅ | `-ar 16000 -ac 1 -sample_fmt s16` |
+| TXT / LRC / SRT / VTT export | ✅ | standard timestamps; TXT has UTF-8 BOM |
+| MP3 embedded lyrics USLT + SYLT | ✅ | TagLib 2.1.1, ID3v2.4, automatic `.bak` backup, readable back via `inspect` |
+| Visual timeline, manual correction, global offset | ✅ desktop / Android | Qt TimelineView + editable table; Android per-line editor |
+| Merge / split lines, auto split long lines | ✅ | merge-next, midpoint split, split by text position, `--max-chars` |
+| Task queue: pause / resume / cancel / clear | ✅ | CLI and desktop queue; Android foreground service queue |
+| Manual model import, switching, tier hints | ✅ | copies into local model library, never downloads |
+| Multiple engines | ⚠️ adapter | whisper.cpp is built in; sherpa-onnx / faster-whisper use a local external-process protocol |
+| Optional denoise / loudness normalisation | ✅ | FFmpeg `afftdn` / `loudnorm` |
+| Optional vocal separation | ⚠️ hook only | `separationCommand` config placeholder for a user-provided local Demucs/MDX/UVR command |
+| Model persistence, interrupted-task recovery | ✅ Android | foreground service + persisted task JSON; running tasks marked failed after a kill |
+| Zero network permission | ✅ Android | no `INTERNET` in the manifest, no network code |
+
+## Platforms
+
+| Platform | Requirements | Deliverables |
+|---|---|---|
+| Windows x64 | Windows 10/11 | `EchoLRC-0.4.0-win64-setup.exe` (NSIS; GUI, CLI, tiny model, FFmpeg), portable `dist-win/EchoLRC/` |
+| Linux x64 | glibc ≥ 2.28 | `echolrc_0.4.0_amd64.deb`, `echolrc-0.4.0-1.x86_64.rpm` (CLI) |
+| Linux ARM64 | glibc ≥ 2.28 | `echolrc_0.4.0_arm64.deb`, `echolrc-0.4.0-1.aarch64.rpm` (CLI) |
+| Android arm64-v8a | Android 8.0 (API 26)+, target API 36 | `EchoLRC-0.4.0-arm64-v8a-debug.apk` (sideload, debug signed) |
+
+Linux desktop GUI source lives in `src/gui/` and uses the same Qt6 Widgets code as Windows; build it on Linux with a Qt 6.5+ toolchain. Only the Windows GUI build and the cross-compiled Linux CLIs have been exercised on the build machine.
+
+## Install and quick start
+
+### Windows
+
+1. Run `dist/EchoLRC-0.4.0-win64-setup.exe` (per-user install, no administrator rights needed).
+2. Keep the default components: desktop app, built-in tiny model, bundled FFmpeg, CLI, docs.
+3. Launch **EchoLRC** from the desktop/start menu, drop an audio file in, click **开始识别** ("Start recognition").
+4. When done, select segments on the timeline or in the grid to edit text/timings, then click **重新导出** ("Re-export").
+
+Portable: copy `dist-win/EchoLRC/` anywhere and run `EchoLRC.exe` or `echolrc-cli.exe`; the adjacent `ffmpeg/` and `models/` folders are discovered automatically.
+
+### Linux
+
+```bash
+sudo apt install ./echolrc_0.4.0_amd64.deb      # Debian / Ubuntu
+sudo dnf install ./echolrc-0.4.0-1.x86_64.rpm   # Fedora / RHEL family
+echolrc doctor
+echolrc models
+echolrc transcribe song.mp3 --language zh --formats all
+```
+
+The Debian package depends on the system `ffmpeg`; on RPM distributions enable a repository providing ffmpeg (e.g. RPM Fusion). The post-install script prints quick-start hints.
+
+### Android
+
+```bash
+adb install -r dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk
+```
+
+On first launch the built-in tiny model is copied into the app-private directory. Tap **＋ 音频**, pick MP3/WAV/FLAC/M4A files with the system file picker (SAF), choose model and language, then tap **▶ 开始识别**.
+
+## CLI reference
+
+`echolrc-cli` (symlinked as `echolrc` on Linux):
+
+```text
+echolrc transcribe <audio-file> [options]     transcribe one file and export
+echolrc batch <folder> [options]              recursively transcribe a folder
+echolrc lrc <file.lrc> [--out <dir>]          convert an existing LRC to SRT/VTT/TXT
+echolrc embed <audio.mp3> <file.lrc>          write LRC into MP3 ID3v2 (USLT+SYLT)
+echolrc inspect <audio.mp3>                   read back embedded USLT/SYLT
+echolrc models [--dir <models>]               list models with tier recommendations
+echolrc import <model-file> [--dir <models>]  copy a local model into the library
+echolrc engines                               list engines and availability
+echolrc config show | set <key>=<value> ...   inspect / modify local config
+echolrc doctor                                show environment and self-check
+echolrc --version
+```
+
+| Option | Meaning |
+|---|---|
+| `--model <path>` | local model path (whisper.cpp: `ggml-*.bin`) |
+| `--engine <id>` | `whisper.cpp` (built in), `sherpa-onnx`, `faster-whisper` (local external adapters) |
+| `--language <lang>` | `zh`, `en`, `yue`, `ja`, `ko`, … or `auto` |
+| `--formats <list>` | `lrc,srt,vtt,txt` or `all` (default: all four) |
+| `--out <dir>` | output directory (default: next to the audio) |
+| `--embed` | also embed lyrics into MP3 (auto `.bak` backup) |
+| `--no-backup` | skip the `.bak` copy when writing MP3 tags |
+| `--offset <seconds>` | global timeline shift (may be negative) |
+| `--translate` | translate to English (whisper.cpp) |
+| `--denoise` | FFmpeg `afftdn` denoise |
+| `--normalize` | FFmpeg `loudnorm` loudness normalisation |
+| `--max-chars <n>` | split sentences longer than n UTF-8 code points by time proportion |
+| `--threads <n>` | inference threads (default: all logical CPUs) |
+| `--prompt <text>` | whisper initial prompt (context / hot-word hint) |
+| `--ffmpeg <path>` | explicit FFmpeg path (or env `ECHOLRC_FFMPEG`) |
+| `--gpu` | try GPU (only useful with GPU-enabled builds) |
+| `--quiet` | suppress progress output |
+
+```bash
+# Chinese song, embed lyrics into the MP3
+echolrc transcribe "song.mp3" --model ggml-small-q5_0.bin --language zh --embed --out ./lyrics
+
+# Whole album, all formats, wrap long lines at 26 characters
+echolrc batch "D:/Music/Album" --model ggml-small-q5_0.bin --language zh --formats all --max-chars 26
+
+# Convert reviewed LRC into subtitles
+echolrc lrc lyrics/song.lrc --out lyrics/subs --formats srt,vtt,txt
+
+# Embed into MP3 and verify
+echolrc embed "song.mp3" lyrics/song.lrc
+echolrc inspect "song.mp3"
+```
+
+Config file: `%APPDATA%\EchoLRC\config.json` on Windows, `$XDG_CONFIG_HOME/echolrc/config.json` or `~/.config/echolrc/config.json` on Linux. Example: `echolrc config set threads=8 embedMp3=true language=zh formats=lrc,srt`. Model lookup order: next to the executable (`models/`), `resources/models/`, share directory, current directory, config directory.
+
+## Desktop GUI
+
+- **Add work**: "＋ 音频文件" / "文件夹" buttons, or drop files/folders onto the window.
+- **Settings**: engine, local model, language, CPU threads; output formats, MP3 embedding, backup, denoise, normalisation, GPU, translation. Engine hints and model tier/device advice are shown inline. No automatic engine switching.
+- **Queue**: serial processing with live progress; pause/resume, clear, remove; retry is available in the library layer.
+- **Player**: local playback of the selected task; seek slider.
+- **Timeline**: each sentence is a block; click selects the matching row, hover shows timings and text.
+- **Lyric editor**: double-click Start / End / Text cells; Merge next, Split, Apply offset; "重新导出" writes the selected formats using the edits.
+- **Import model**: choose any local `ggml-*.bin` (or `.onnx` / `.gguf`) — copied into the library, collisions never overwrite (renamed `name-1.ext`).
+- **Import LRC**: load an existing LRC as a finished task, review and re-export.
+- **Export to folder**: writes text files only; does not touch the source audio.
+- **Help → Diagnostics / About**: FFmpeg path, core capabilities, model directory.
+
+Dark theme (Fusion + stylesheet, independent of the system theme). The UI is Chinese-first; the same widgets could be localised.
+
+## Android app
+
+- **Permissions**: SAF is used to pick audio/models/export folders. The manifest has no `INTERNET` and no storage or microphone permission.
+- **Model**: built-in `ggml-tiny-q5_1.bin` is copied from assets on first launch; "导入模型" copies other `ggml-*.bin` from local storage.
+- **Recognition**: the foreground service `RecognizeService` runs with an ongoing notification and processes the queue serially; Android 13+ notification permission is optional.
+- **Audio**: `MediaBridge.convertToWav` decodes MP3/WAV/FLAC/M4A and resamples to 16 kHz mono 16-bit PCM through the bundled LGPL `libffmpeg.so`; `NativeCore.transcribeWav` calls whisper.cpp via JNI.
+- **Review**: "校对歌词" opens a per-line editor (timestamps `mm:ss.xx` or `hh:mm:ss`, text); saving re-exports.
+- **Export to folder**: "导出到文件夹" opens the SAF directory picker and writes LRC/SRT/VTT/TXT; if MP3 embedding is enabled, a tagged copy `<title>.tagged.mp3` (with USLT+SYLT) is also written there. The original SAF file is not modified.
+- **Controls**: pause/resume, cancel all, clear finished. After a kill, interrupted "running" tasks become failed while finished results persist.
+- **Device advice**: large/medium models are discouraged on phones; tiny/base or small-Q5 recommended; threads capped at 6 by default.
+- Imported `.onnx` models are listed but Android currently ships only the whisper.cpp engine; sherpa-onnx on Android is future work.
+
+## Models and tiers
+
+Models are supplied entirely by the user (or the bundled tiny one); **there is no model download code**. Supported naming:
+
+- whisper.cpp: `ggml-*.bin` (e.g. `ggml-tiny-q5_1.bin`, `ggml-base.bin`, `ggml-small-q5_0.bin`, `ggml-medium-q5_0.bin`, `ggml-large-v3-turbo-q5_0.bin`)
+- sherpa-onnx: `*.onnx` (SenseVoiceSmall, Paraformer …)
+- other: `.gguf` (shown, compatibility not guaranteed)
+
+| File-name hint | Tier | Advice |
+|---|---|---|
+| `tiny`, `base` | Light | old devices, quick preview |
+| `small`, `medium` | Balanced | general-purpose default |
+| `large` | High accuracy | desktop only; not recommended on mobile |
+| `sensevoice`, `sense-voice`, `paraformer` | Chinese-optimised | needs sherpa-onnx adapter |
+| other / `.onnx` | Other / Balanced | user verifies compatibility |
+
+`importModel` copies into the library; same-name collisions are renamed, never overwritten. The bundled `resources/models/ggml-tiny-q5_1.bin` (30.7 MB) comes from the whisper.cpp model collection (see `THIRD_PARTY_NOTICES.md`). It is a quick-start model with limited accuracy — in our test it transcribed Chinese speech into traditional Chinese and was fine for English short sentences; import larger models for real work.
+
+## Inference engines
+
+| Engine | Status | Notes |
+|---|---|---|
+| **whisper.cpp** | ✅ built-in real inference | MIT; shared C++ core; FFmpeg → 16 kHz mono → 5-minute chunks → `whisper_full` beam search with timestamps → timeline normalisation |
+| **sherpa-onnx** | ⚠️ external adapter | set `ECHOLRC_SHERPA_CMD` to a local program implementing [docs/ENGINES.md](docs/ENGINES.md) (`--input --model --language --output-json`) |
+| **faster-whisper / WhisperX** | ⚠️ external adapter (desktop only) | set `ECHOLRC_FASTER_WHISPER_CMD`; no Android support; user supplies local Python environment and model |
+
+Engines are decoupled: the UI/service layer only calls `transcribeFile` / `transcribeStandardWav`. Adding an engine means implementing the external protocol or an internal adapter like `runWhisperEngine`. The engine is always chosen manually; unavailable engines show the reason.
+
+## Output formats and embedded MP3 lyrics
+
+- **LRC**: `[mm:ss.xx]text`, optional `[ti:] [ar:] [al:] [by:] [offset:ms]`; parser accepts multiple time tags per line, `[mm:ss:xx]` old-style, `hh:mm:ss.xxx`. 10 ms resolution.
+- **SRT**: index / `hh:mm:ss,mmm --> hh:mm:ss,mmm` / text / blank line.
+- **VTT**: `WEBVTT` header, dot milliseconds, HTML-escaped text (`& < >`).
+- **TXT**: UTF-8 with BOM, one sentence per line (Windows Notepad friendly).
+- **MP3**: TagLib 2.1.1 writes ID3v2.4 with
+  - `USLT` (UnsynchronizedLyricsFrame): full LRC text, description `EchoLRC`, UTF-8;
+  - `SYLT` (SynchronizedLyricsFrame): absolute millisecond timestamps, type Lyrics;
+  - original MP3 is backed up to `.bak` before the first write (numbered if needed); old SYLT frames are replaced by the new lyrics; previous USLT frames are kept;
+  - verify with `echolrc inspect` (tested: 2 Chinese lines, timings and text correct).
+
+Enabling embedding for non-MP3 files returns a Chinese error from the core; Android skips it and explains.
+
+## Privacy and offline guarantees
+
+- No HTTP/socket code in the core, CLI, GUI or Android app; the Android manifest declares no `INTERNET` (only `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, optional `POST_NOTIFICATIONS` and AndroidX's internal receiver permission).
+- No account, telemetry, ads, remote kill switch, or content filtering.
+- Data stays local: Windows config in `%APPDATA%\EchoLRC`; Linux config in `~/.config/echolrc`; Android everything under `/data/data/com.lymemm.echolrc/files` until you export via SAF.
+- Temp pre-processing WAVs go to `<system temp>/echolrc-<pid>-<timestamp>/` and are deleted after recognition (falls back to `./echolrc-tmp-<pid>` if temp is not writable).
+- Models come from the bundle or the user; nothing is downloaded.
+
+## Building from source
+
+**The complete step-by-step environment / configuration / compile / run / test / package guide is [docs/BUILD.md](docs/BUILD.md).** Short version:
+
+| Target | Toolchain (tested) |
+|---|---|
+| Windows core + CLI | Visual Studio 2022 (MSVC 14.44), CMake 3.31, Ninja, FFmpeg on PATH |
+| Windows GUI | Qt 6.11.2 (mingw_64, Widgets + Multimedia + Network), MinGW 13.1, CMake 3.30, Ninja, `windeployqt`, `rc.exe` or `windres` |
+| Linux CLI | GCC/Clang natively; or Zig 0.15.1 cross-compile from Windows (`cmake/toolchains/zig-linux-*.cmake`) |
+| Android | JDK 17+ (tested JDK 25), Android SDK compileSdk 37 + build-tools 36.0.0, NDK r27, Gradle 9.8.1 (wrapper) |
+| Packaging | NSIS 3.11, nFPM 2.49.2, Python 3.10+ standard library |
+
+All C/C++ third-party sources are vendored (`third_party/`): whisper.cpp/ggml, TagLib 2.1.1, utfcpp, nlohmann/json; Android prebuilt FFmpeg (`third_party/ffmpeg-android/`). No network is needed to fetch sources.
+
+```powershell
+# Windows core + CLI + tests (MSVC + Ninja)
+cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DECHOLRC_BUILD_GUI=OFF -DECHOLRC_BUILD_TESTS=ON
+cmake --build build-win --target echolrc-cli echolrc-tests -j 8
+.\build-win\echolrc-tests.exe
+
+# Windows GUI (MinGW + Qt)
+cmake -S . -B build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=D:/Qt/6.11.2/mingw_64 -DECHOLRC_BUILD_TESTS=OFF
+cmake --build build-gui --target echolrc-gui echolrc-cli -j 8
+```
+
+Add `Qt\Tools\mingw1310_64\bin`, `Qt\6.11.2\mingw_64\bin`, `Qt\Tools\CMake_64\bin`, `Qt\Tools\Ninja` to PATH first. Paths with Chinese characters or `&` can break Gradle, `windres` child processes and CMake wrappers — clone to an ASCII-only path (e.g. `E:\dev\echolrc`) for builds.
+
+```bash
+# Android
+cd android && ./gradlew --offline assembleDebug      # or without --offline to resolve Maven deps once
+# app/build/outputs/apk/debug/app-debug.apk
+```
+
+The JNI native libraries are built with the NDK CMake toolchain from `android/app/src/main/jni/CMakeLists.txt` (which includes the root CMake project to build `libasrcore.so` and `libecholrc_jni.so`); copy them plus `third_party/ffmpeg-android/lib/libffmpeg.so` and NDK `libc++_shared.so` into `android/app/src/main/jniLibs/arm64-v8a/`. Detailed commands in [docs/BUILD.md](docs/BUILD.md) and [docs/ANDROID_BUILD.md](docs/ANDROID_BUILD.md).
+
+```powershell
+# Linux packages (nFPM via the Python driver)
+python scripts/linux/build_packages.py --x86-cli build-linux/echolrc-cli --arm64-cli build-linux-arm64/echolrc-cli --models resources/models --out dist/linux --nfpm C:\tools\nfpm.exe
+```
+
+## Verified and not yet verified
+
+Actually exercised on the build machine:
+
+| Check | Result |
+|---|---|
+| Core unit tests (`echolrc-tests`) — time formats, LRC round-trips, editing, normalisation, model tiers, config, import, export, diagnostics | ✅ all assertions pass ("全部单元测试通过") |
+| Real whisper.cpp inference (Windows MSVC build + ggml-tiny-q5_1.bin) | ✅ Chinese MP3 4.85 s → 2 segments 「今天天氣很好」「我們一起去公園散步吧」; English M4A 9.35 s → 1 segment; MP3 embeds verified |
+| MP3 ID3v2 USLT + SYLT write/read | ✅ `embed` then `inspect`: USLT full LRC + SYLT 2 lines with timings; `.bak` created |
+| Windows GUI rendering | ✅ `--screenshot docs/screenshots/gui-main.png` at 1420×880; pixel analysis shows content in every band (task list, highlights, timeline blocks with ~32k blue pixels). No vision model was available for human-style aesthetic review |
+| Windows installer | ✅ NSIS 3.11 built a 94.6 MB setup. ⚠️ silent-install verification hung in this sandbox (installer process did not exit within 25 s / 180 s), so install→run→uninstall was **not** fully automated here; double-click testing on a normal desktop is recommended |
+| Android APK | ✅ Gradle 9.8.1 + AGP 9.4.1, compileSdk 37, NDK r27: `app-debug.apk` 53.3 MB; `aapt dump badging` shows arm64-v8a, no network permission; APK contains 4 `.so` files and the tiny model; `apksigner verify` passes (debug key) |
+| Linux x86_64 ELF | ✅ Zig cross-compiled, ELF64 x86_64, max GLIBC symbol 2.27 |
+| Linux ARM64 ELF | ✅ Zig cross-compiled with `-DGGML_CPU_REPACK=OFF`, ELF64 AArch64 (machine 183) |
+| Linux deb/rpm | ✅ 4 packages built; deb ar members/control/files parsed (amd64/arm64, Depends: ffmpeg, postinst, `/usr/bin/echolrc-cli`, symlink `/usr/bin/echolrc`, model, docs); rpm lead/header valid and arch strings present. ⚠️ not installed on a real Linux system (no WSL/Docker on the host; VMware guest needs a password) |
+
+Not done / not exercised:
+
+- Running Linux CLI/GUI or installing the deb/rpm on real Linux.
+- Fully automated Windows installer install/uninstall flow (see above).
+- Android on a real device/emulator (the host has an x86_64 AVD image but `avdmanager` rejected the bundled JDK and the app is arm64-only).
+- Real sherpa-onnx / faster-whisper inference (only the adapter protocol and availability display exist).
+- Vocal separation runtime (hook/config only).
+- Linux GUI build/run.
+
+## Packaging and releases
+
+- Windows: `packaging/windows/installer.nsi` (NSIS MUI2) → `dist/EchoLRC-0.4.0-win64-setup.exe` (copy also kept in `dist-win/` during staging).
+- Linux: `scripts/linux/build_packages.py` → `dist/linux/echolrc_0.4.0_amd64.deb`, `echolrc_0.4.0_arm64.deb`, `echolrc-0.4.0-1.x86_64.rpm`, `echolrc-0.4.0-1.aarch64.rpm`, `SHA256SUMS-linux.txt`.
+- Android: `dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk` (debug signed; use your own release keystore before publishing).
+- Checksums: `dist/SHA256SUMS.txt`.
+- Git tags: `v0.4.0-src` (core stage) and `v0.4.0` (full delivery). Release notes: [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md). CI examples: `.github/workflows/`.
+- Push instructions: `git remote add origin https://github.com/lymemm/EchoLRC.git && git push -u origin main --tags`.
+
+## Repository layout
+
+```
+├─ CMakeLists.txt                 top-level CMake (core, service, CLI, tests, Qt GUI, install)
+├─ include/echolrc/echolrc.h      single public C++ API
+├─ src/
+│  ├─ core/                       timeline, models/config, FFmpeg process, whisper.cpp, external engines, ID3v2
+│  ├─ service/task_queue.*        application service layer task queue
+│  ├─ cli/main.cpp                echolrc-cli
+│  └─ gui/                        Qt6 Widgets desktop app (MainWindow, TimelineView, main)
+├─ android/                       Gradle project (Java UI + JNI C++)
+│  └─ app/src/main/jni/           echolrc_jni.cpp, media_ffmpeg.cpp, CMakeLists.txt
+├─ third_party/                   whisper.cpp/ggml, taglib, utfcpp, nlohmann, ffmpeg-android
+├─ resources/models/              ggml-tiny-q5_1.bin
+├─ resources/windows/             ICO/PNG icon, app.rc, prebuilt app.res
+├─ tests/unit_tests.cpp           dependency-free C++ unit tests; tests/fixtures/ SAPI-generated speech
+├─ cmake/toolchains/              Zig Linux x86_64 / aarch64 toolchains
+├─ scripts/                       build/package helpers
+├─ packaging/windows/installer.nsi
+├─ docs/                          build, architecture, engines, Android, packaging, release docs + screenshot
+├─ dist/                          final installers (not tracked in git)
+├─ dist-win/                      Windows staging (not tracked in git)
+└─ tools/                         early local build batch files (machine-specific; prefer scripts/)
+```
+
+## Limitations and roadmap
+
+- Recognition uses whisper.cpp sentence-level timestamps; word-level alignment (WhisperX) is not built in.
+- 5-minute chunking currently has no overlap; long-audio accuracy relies on whisper.cpp's per-chunk timestamps plus global offset.
+- GPU: `--gpu` needs a GPU-enabled ggml build (`ECHOLRC_WITH_VULKAN=ON` or CUDA toolchain); CUDA is not validated here.
+- Vocal separation and hot-word dictionaries are hooks/config (`separationCommand`, `--prompt`) rather than complete features.
+- Linux deliverables are CLI-only for now; the Qt GUI should build on Linux but hasn't been validated.
+- Windows bundled FFmpeg is a GPL shared build (from BtbN); replace it with your own LGPL build if needed.
+- Android build is debug-signed and debuggable; use a release keystore before distributing.
+- Not tested on real phones/tablets or a real Linux desktop.
+- Model quality: tiny can output traditional Chinese or miss sentences; import larger models and proofread.
+
+## Licence
+
+- EchoLRC itself: **GPL-3.0-or-later** — see [LICENSE](LICENSE).
+- Third-party components and their licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- EchoLRC is a local technical tool; responsibility for how you use it and for audio content rests with the user.
