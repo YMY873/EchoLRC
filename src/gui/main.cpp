@@ -17,6 +17,7 @@
 #include <QStyleFactory>
 #include <QTextStream>
 #include <QTimer>
+#include <QProcessEnvironment>
 
 #include <cstdio>
 

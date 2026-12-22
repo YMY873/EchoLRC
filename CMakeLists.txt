@@ -145,7 +145,7 @@ endif()
 
 # ---------------------------------------------------------------- Qt 桌面 GUI
 if(ECHOLRC_BUILD_GUI AND NOT ANDROID)
-  find_package(Qt6 6.5 QUIET COMPONENTS Widgets Multimedia)
+  find_package(Qt6 6.4 QUIET COMPONENTS Widgets Multimedia)
   if(Qt6_FOUND)
     set(CMAKE_AUTOMOC ON)
     set(CMAKE_AUTORCC ON)

@@ -19,31 +19,30 @@ jobs:
       - name: 安装构建与打包依赖
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build python3 curl zlib1g-dev ca-certificates
-      - name: 配置 Linux CLI
-        run: cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DECHOLRC_BUILD_GUI=OFF -DECHOLRC_BUILD_TESTS=ON
-      - name: 编译 Linux CLI 与测试
-        run: cmake --build build-linux --target echolrc-cli echolrc-tests -j"$(nproc)"
+          sudo apt-get install -y build-essential cmake ninja-build python3 curl zlib1g-dev ca-certificates \
+            qt6-base-dev qt6-multimedia-dev qt6-wayland libgl1-mesa-dev libxkbcommon-dev fonts-noto-cjk xvfb
+      - name: 配置 Linux CLI + GUI
+        run: cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DECHOLRC_BUILD_GUI=ON -DECHOLRC_BUILD_TESTS=ON
+      - name: 编译 Linux CLI、GUI 与测试（含 Qt6 Widgets/Multimedia 与 Wayland 平台插件依赖）
+        run: cmake --build build-linux --target echolrc-cli echolrc-gui echolrc-tests -j"$(nproc)"
       - name: 单元测试
         run: ./build-linux/echolrc-tests
-      - name: 安装 nFPM
+      - name: Linux GUI 离屏冒烟（Xvfb xcb；检查 ELF 依赖与 --version/--screenshot）
         run: |
-          curl -fsSL -o nfpm.tgz https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz
-          tar -xzf nfpm.tgz nfpm && sudo install -m755 nfpm /usr/local/bin/nfpm
-      - name: 构建 Linux deb/rpm（x86_64；ARM64 用 QEMU/交叉编译另配）
-        run: |
-          python3 scripts/linux/build_packages.py \
-            --x86-cli build-linux/echolrc-cli \
-            --arm64-cli build-linux/echolrc-cli \
-            --models resources/models --out dist/linux --nfpm nfpm || echo 'Linux 打包步骤在 CI 上跳过（需要预置嵌入式运行时与 sherpa 库；见 docs/LINUX_GUI_BUILD.md / PACKAGING.md）'
-          ls -la dist/linux || true
+          file build-linux/src/gui/echolrc-gui
+          ldd build-linux/src/gui/echolrc-gui | grep -E 'Qt6|not found'
+          QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORM_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins ./build-linux/src/gui/echolrc-gui --version
+          QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORM_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins ./build-linux/src/gui/echolrc-gui --ui-theme dark --ui-lang zh --screenshot /tmp/echolrc-linux-gui-dark-zh.png
+          QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORM_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins ./build-linux/src/gui/echolrc-gui --ui-theme light --ui-lang en --screenshot /tmp/echolrc-linux-gui-light-en.png
+          ls -la /tmp/echolrc-linux-gui-*.png
+          QT_QPA_PLATFORM=wayland QT_QPA_PLATFORM_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins timeout 8 ./build-linux/src/gui/echolrc-gui --version 2>&1 | head -8 || true
       - uses: actions/upload-artifact@v4
         with:
           name: echolrc-linux
           path: |
             build-linux/echolrc-cli
-            dist/linux/*.deb
-            dist/linux/*.rpm
+            build-linux/src/gui/echolrc-gui
+            /tmp/echolrc-linux-gui-*.png
 
   windows:
     runs-on: windows-2022
