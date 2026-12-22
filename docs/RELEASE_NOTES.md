@@ -4,6 +4,8 @@
 
 ## 亮点
 
+> **本轮更新（v0.4.0 重新发布第三版）**：① **移除全平台日志组件**：撤销上一轮的 `Logger`/`AppLog`/JNI 日志 sink/「打开日志文件夹」菜单与单测，Windows/Linux/Android 产物均不再包含日志组件或生成 `EchoLRC-Logs`。② **Windows 安装器默认申请管理员权限**：`RequestExecutionLevel admin`（manifest `requireAdministrator`），默认安装到 `%ProgramFiles%\EchoLRC`，快捷方式与右键菜单改为全机级（`SetShellVarContext all`），注册表写入 HKLM；根因已由用户确认是缺少管理员权限，管理员下可正常安装。③ **离线推理引擎与模型内置：未完成**。已下载 sherpa-onnx v1.10.45 的 Windows/Linux/Android 预编译包与 SenseVoiceSmall/INT8、Paraformer-zh/INT8、sherpa Whisper-base ONNX 模型、whisper.cpp 整套 ggml 模型（tiny 至 large-v2 完整；large-v3 只下载到 1920.1/2951.3 MB）、faster-whisper 的 CTranslate2 模型（tiny 至 large-v2 完整；large-v3 只下载到 2117.3/2946.5 MB）以及嵌入式 Python 3.12 + faster-whisper 1.2.1/ctranslate2 4.9.4/PyAV 15.1.0 依赖（Windows 实测中文识别可用），但这些均**仅在本地暂存目录 `E:\DSHWorkspace\_deps\models_dl`，没有打进任何安装包**，也未集成进 core；三个平台的安装包仍只内置 whisper.cpp 引擎与 ggml-tiny-q5_1 模型（其他引擎仍是外部适配器，需要用户自行提供命令/模型）。本轮不宣称“全平台安装包内置全部引擎与模型”。
+
 EchoLRC 0.4.0 是首个可交付版本：**纯本地离线**的音频转文字 / 歌词 / 字幕工具，覆盖 Windows x64 桌面端、Linux x64 / ARM64 命令行、Android arm64-v8a 应用。
 
 - **whisper.cpp 真实离线识别**（内置源码 + 官方 MIT 许可 + ggml CPU 后端），无需任何云端 API。
@@ -61,12 +63,14 @@ Windows 启动 `EchoLRC.exe`（或安装后的桌面快捷方式）；Android �
 
 ## 已知问题
 
-- **Windows 安装器写权限**：早期版本在普通权限下写入失败（「安装中止 / 程序未能完成安装 / 无法写入: D:\EchoLRC\...」）；现已改为默认申请管理员权限（`RequestExecutionLevel admin`）并安装到 `$PROGRAMFILES64\EchoLRC`，当前用户报告以管理员运行可正常安装。
+- **Windows 安装器写权限**：早期版本在普通权限下写入失败（「安装中止 / 程序未能完成安装 / 无法写入: D:\EchoLRC\...」）；根因是缺少管理员权限（用户已确认，管理员下可顺利安装）。现已改为默认申请管理员权限（`RequestExecutionLevel admin`）并安装到 `$PROGRAMFILES64\EchoLRC`；本机以普通权限会话启动新版静默安装 `/S /D=D:\EchoLRC-AdminTest2`，经 UAC 提权后退出码 0、43 个文件哈希与暂存一致、写入 `HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\EchoLRC`；安装后的 CLI 识别 `speech-zh.mp3` 成功（2 段），GUI `--screenshot` 成功；`Uninstall.exe /S` 退出码 0，目录与 HKLM 项已删除。旧的每用户安装残留（HKCU 键与旧快捷方式）不会由新版全机级卸载器清理，需手动在「应用」中卸载旧版或删除旧快捷方式。
+- **全平台内置全部 ASR 引擎与全部模型：未完成**。仓库中的 `EchoLRC.exe`/`echolrc-cli`/APK 与安装包仍是“whisper.cpp 内置 + sherpa-onnx/faster-whisper 外部适配器”；sherpa-onnx 原生集成分支曾实测可用（SenseVoiceSmall 中文、Paraformer、Whisper-base ONNX 英文均识别成功）但因未满足“全平台全模型”的要求、未整体合入而撤回。Android 仍只有 whisper.cpp + tiny 模型。
+- **模型下载未全部完成**：`ggml-large-v3.bin` 为 2,013,411,177 / 3,095,033,483 字节；`Systran/faster-whisper-large-v3/model.bin` 为 2,220,104,226 / 3,087,284,237 字节（多次下载均被网络中断），不能作为完整模型使用。`ggml-large-v3-turbo*`、`faster-whisper large-v3-turbo/distil` 因发布账号/配额/网络原因未能下载。完整模型清单见 `E:\DSHWorkspace\_deps\models_dl\models`。
 - 内置 tiny 模型精度有限（中文可能输出繁体），请导入 larger 模型并人工校对。
 - Linux 仅交付 CLI；GUI 源码可自行在 Linux 上编译。
 - Windows 内置 FFmpeg 为 GPL 共享构建；如发行政策需 LGPL，可自行替换 `ffmpeg/bin` 下的二进制/DLL。
 - Android 为 debug 签名/可调试构建，发布前请用自有 release keystore 重签；APK 仍含未 strip 调试信息的本地库（约 61 MB）。
-- Android 导入 `.onnx` 仅列表展示，当前未接入 sherpa-onnx 运行时。
+- Android 导入 `.onnx` 仅列表展示，当前未接入 sherpa-onnx / faster-whisper 运行时；APK 未包含任何 sherpa-onnx/ctranslate2 库。
 - 长音频每 5 分钟分块但无重叠；词级强制对齐未内置。
 - Windows 右键菜单「用 EchoLRC 离线识别」目前只打开应用并载入文件，不自动开始识别。
 

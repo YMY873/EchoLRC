@@ -94,10 +94,12 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 
 ### Windows
 
-1. 运行 `dist/EchoLRC-0.4.0-win64-setup.exe`（当前用户安装，无需管理员权限）。
+1. 运行 `dist/EchoLRC-0.4.0-win64-setup.exe`（**默认申请管理员权限 / UAC 提权**，安装到 `%ProgramFiles%\EchoLRC`，开始菜单、桌面与卸载注册表项均为全机级）。请在弹出的 UAC 对话框中选择“是”。
 2. 选择组件（默认全选）：桌面应用、内置 tiny 模型、内置 FFmpeg、命令行工具、说明与许可证。
 3. 双击桌面或开始菜单的 **EchoLRC**，拖入音频，点击「开始识别」。
 4. 识别完成后点击时间轴字幕块或表格行进行校对，再点击「重新导出」。
+
+> 权限说明：普通（非管理员）权限下安装到受保护目录可能写入失败并报「无法写入: …」，此前的写入失败已确认与缺少管理员权限有关。当前安装器已改为管理员模式（`RequestExecutionLevel admin`）；静默安装需从已提权的终端运行 `setup.exe /S [/D=目标目录]`。卸载在「设置 → 应用」或开始菜单中执行（会再次请求管理员权限）。
 
 便携使用：直接解压/复制 `dist-win/EchoLRC/` 到任意目录，运行 `EchoLRC.exe` 或 `echolrc-cli.exe`。`ffmpeg/` 与 `models/` 与可执行文件同目录即可被自动发现。
 

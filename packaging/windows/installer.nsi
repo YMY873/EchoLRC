@@ -14,9 +14,10 @@
 
 Name "${APP_NAME}"
 OutFile "${ROOT}\dist-win\EchoLRC-${APP_VERSION}-win64-setup.exe"
-InstallDir "$LOCALAPPDATA\Programs\EchoLRC"
-InstallDirRegKey HKCU "Software\EchoLRC" "InstallDir"
-RequestExecutionLevel user
+; 安装到 Program Files 并默认申请管理员权限（UAC 提权），避免普通权限无法写入受保护目录
+InstallDir "$PROGRAMFILES64\EchoLRC"
+InstallDirRegKey HKLM "Software\EchoLRC" "InstallDir"
+RequestExecutionLevel admin
 Unicode true
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
@@ -64,6 +65,7 @@ LangString DESC_SecDocs ${LANG_ENGLISH} "README and open-source licence notices.
 
 Section "EchoLRC 桌面应用 (必需) / Desktop app (required)" SEC_APP
   SectionIn RO
+  SetShellVarContext all
   SetOutPath "$INSTDIR"
   File /r "${ROOT}\dist-win\EchoLRC\*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -71,12 +73,12 @@ Section "EchoLRC 桌面应用 (必需) / Desktop app (required)" SEC_APP
   CreateShortcut "$SMPROGRAMS\EchoLRC\EchoLRC.lnk" "$INSTDIR\EchoLRC.exe"
   CreateShortcut "$SMPROGRAMS\EchoLRC\卸载 EchoLRC.lnk" "$INSTDIR\Uninstall.exe"
   CreateShortcut "$DESKTOP\EchoLRC.lnk" "$INSTDIR\EchoLRC.exe"
-  WriteRegStr HKCU "Software\EchoLRC" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\EchoLRC" "Version" "${APP_VERSION}"
-  ; 添加“用 EchoLRC 识别…”资源管理器右键菜单（仅当前用户）
-  WriteRegStr HKCU "Software\Classes\*\shell\EchoLRC" "" "用 EchoLRC 离线识别"
-  WriteRegStr HKCU "Software\Classes\*\shell\EchoLRC" "Icon" "$INSTDIR\EchoLRC.exe,0"
-  WriteRegStr HKCU "Software\Classes\*\shell\EchoLRC\command" "" "`$\"$INSTDIR\EchoLRC.exe`$\" `$\"%1`$\""
+  WriteRegStr HKLM "Software\EchoLRC" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "Software\EchoLRC" "Version" "${APP_VERSION}"
+  ; 添加“用 EchoLRC 识别…”资源管理器右键菜单（所有用户）
+  WriteRegStr HKLM "Software\Classes\*\shell\EchoLRC" "" "用 EchoLRC 离线识别"
+  WriteRegStr HKLM "Software\Classes\*\shell\EchoLRC" "Icon" "$INSTDIR\EchoLRC.exe,0"
+  WriteRegStr HKLM "Software\Classes\*\shell\EchoLRC\command" "" "`$\"$INSTDIR\EchoLRC.exe`$\" `$\"%1`$\""
 SectionEnd
 
 Section "内置模型 tiny-Q5_1 / Built-in model" SEC_MODEL
@@ -114,27 +116,28 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
+  SetShellVarContext all
   Delete "$DESKTOP\EchoLRC.lnk"
   Delete "$SMPROGRAMS\EchoLRC\EchoLRC.lnk"
   Delete "$SMPROGRAMS\EchoLRC\卸载 EchoLRC.lnk"
   RMDir "$SMPROGRAMS\EchoLRC"
-  DeleteRegKey HKCU "Software\Classes\*\shell\EchoLRC"
+  DeleteRegKey HKLM "Software\Classes\*\shell\EchoLRC"
   RMDir /r "$INSTDIR"
-  DeleteRegKey HKCU "Software\EchoLRC"
-  DeleteRegKey HKCU "${UNINST_KEY}"
+  DeleteRegKey HKLM "Software\EchoLRC"
+  DeleteRegKey HKLM "${UNINST_KEY}"
 SectionEnd
 
 ; 安装完成后写入卸载信息（估算大小）
 Function .onInstSuccess
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
-  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${APP_PUBLISHER}"
-  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "${APP_URL}"
-  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
-  WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"
-  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${APP_PUBLISHER}"
+  WriteRegStr HKLM "${UNINST_KEY}" "URLInfoAbout" "${APP_URL}"
+  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
+  WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"
+  WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
-  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
+  WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" "$0"
 FunctionEnd

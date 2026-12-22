@@ -522,11 +522,11 @@ $env:TEMP = "C:\tmp\nsis-temp"; $env:TMP = $env:TEMP; New-Item -ItemType Directo
 
 脚本使用 `${__FILEDIR__}\..\..` 作为 ROOT，`File` 指令全部用 `${ROOT}\...` 绝对路径——这是本机实测唯一稳定工作的写法（相对 `File` 调用在中文/复杂路径与部分 NSIS 3.11 场景出现 `no files found`）。脚本中若 `OutFile` 指向 `dist-win/` 而非 `dist/`，把生成的 exe 复制到 `dist/EchoLRC-0.4.0-win64-setup.exe`。需要新建 `build`、`dist-win` 等输出目录已存在（本机脚本在 ASCII 副本 `_winpack` 中执行时需先建立 `build` 和 `tmp` 目录）。
 
-安装包特性：按当前用户安装到 `%LOCALAPPDATA%\Programs\EchoLRC`、无需管理员；中文/英文双语 UI；组件可选（桌面应用必需、内置模型、内置 FFmpeg、CLI、文档）；桌面与开始菜单快捷方式；卸载程序 + 控制面板「程序和功能」注册项（HKCU）；`*` 文件右键「用 EchoLRC 离线识别」菜单（调用 `EchoLRC.exe "%1"`）。
+安装包特性：`RequestExecutionLevel admin` 默认申请管理员权限（UAC 提权），安装到 `%ProgramFiles%\EchoLRC`；中文/英文双语 UI；组件可选（桌面应用必需、内置模型、内置 FFmpeg、CLI、文档）；公共桌面与开始菜单快捷方式（`SetShellVarContext all`）；卸载程序 + 控制面板「程序和功能」注册项（`HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLRC`、`HKLM\Software\EchoLRC`）；`*` 文件右键「用 EchoLRC 离线识别」菜单（`HKLM\Software\Classes\*\shell\EchoLRC`，调用 `EchoLRC.exe "%1"`）。
 
 **注意**：`EchoLRC.exe` 支持 `--audio <file>` 与 `--screenshot <png>`（见 `src/gui/main.cpp`），但 `--audio` 目前只把文件加入任务列表，不会自动开始识别，所以右键菜单的实际行为是「打开应用并载入该文件」；如需「选中即识别」可在后续版本中改为 `--audio` + 自动开始，或让右键调用 `echolrc-cli.exe`。文档与脚本如实说明。若你希望右键真正一键识别，可改为 `"$INSTDIR\echolrc-cli.exe" transcribe "%1" --model "$INSTDIR\models\ggml-tiny-q5_1.bin" --out "$INSTDIR\output"`（CLI 无进度 UI，处理期间会等待）。当前只做了加载任务，不会破坏文件。
 
-**本机验证限制**：静默安装（`/S /D=...`）在本工具沙箱中挂起（进程不退出，安装目录未创建，快捷方式未生成），未完成安装→运行→卸载验证。请在普通 Windows 桌面双击安装包，或使用 PowerShell `Start-Process -FilePath ... -ArgumentList '/S' -Wait` 测试。安装包内部由 NSIS 固化，不建议依赖受限环境的结果。
+**安装验证**：原「无法写入: D:\EchoLRC\EchoLRC.exe」已由用户确认为缺少管理员权限；管理员模式下的新版安装器（`RequestExecutionLevel admin`，manifest 为 `requireAdministrator`）在当前普通权限会话中以 `/S /D=D:\EchoLRC-AdminTest` 触发 UAC 并成功安装（43 个文件、退出码 0、写入 `HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\EchoLRC`，这是 32 位 NSIS 在 64 位 Windows 上的注册表重定向）。默认目标目录为 `%ProgramFiles%\EchoLRC`；未提权的自动化会话执行静默安装时无法通过 UAC，需要预先提权（从管理员终端运行）。
 
 ### 7.2 Linux deb/rpm（nFPM 2.49.2）
 

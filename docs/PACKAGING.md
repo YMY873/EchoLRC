@@ -8,7 +8,7 @@
 
 | 产物 | 大小（实测） | 说明 |
 |---|---|---|
-| `dist/EchoLRC-0.4.0-win64-setup.exe` | 94.6 MB | NSIS 3.11 安装包（Windows x64，按用户安装） |
+| `dist/EchoLRC-0.4.0-win64-setup.exe` | 94.6 MB | NSIS 3.11 安装包（Windows x64，默认申请管理员权限并安装到 Program Files） |
 | `dist/linux/echolrc_0.4.0_amd64.deb` | 36.0 MB | Debian/Ubuntu x86_64，CLI |
 | `dist/linux/echolrc_0.4.0_arm64.deb` | 35.6 MB | Debian/Ubuntu ARM64，CLI |
 | `dist/linux/echolrc-0.4.0-1.x86_64.rpm` | 36.6 MB | Fedora/RHEL 系 x86_64，CLI |
@@ -40,7 +40,7 @@
   - `SEC_FFMPEG`：放入 `ffmpeg/bin/*`
   - `SEC_CLI`：`echolrc-cli.exe`
   - `SEC_DOCS`：README/LICENSE/NOTICES
-- 使用默认全选；安装位置 `$LOCALAPPDATA\Programs\EchoLRC`（`RequestExecutionLevel user`，无需管理员）。`InstallDirRegKey HKCU "Software\EchoLRC" "InstallDir"`。
+- 使用默认全选；安装位置 `$PROGRAMFILES64\EchoLRC`（`RequestExecutionLevel admin`，运行时请求管理员权限）。`InstallDirRegKey HKLM "Software\EchoLRC" "InstallDir"`。桌面/开始菜单快捷方式使用 `SetShellVarContext all`，注册表写入 `HKLM\Software\EchoLRC`、`HKLM\Software\Classes\*\shell\EchoLRC` 和 `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLRC`（64 位系统上为 WOW6432Node 重定向）。
 - 卸载：删除安装目录、快捷方式、开始菜单、右键菜单注册表、`HKCU\...\Uninstall\EchoLRC`；`Uninstall.exe` 由 NSIS 自动生成。
 - 安装完成后写入卸载信息（DisplayName/Version/Publisher/URL/UninstallString/QuietUninstallString/InstallLocation/EstimatedSize）。
 

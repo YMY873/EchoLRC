@@ -90,10 +90,12 @@ Linux desktop GUI source lives in `src/gui/` and uses the same Qt6 Widgets code 
 
 ### Windows
 
-1. Run `dist/EchoLRC-0.4.0-win64-setup.exe` (per-user install, no administrator rights needed).
+1. Run `dist/EchoLRC-0.4.0-win64-setup.exe` (**requests administrator rights via UAC** and installs to `%ProgramFiles%\EchoLRC`, with machine-wide Start Menu/Desktop shortcuts and uninstall registry entries). Confirm the UAC prompt.
 2. Keep the default components: desktop app, built-in tiny model, bundled FFmpeg, CLI, docs.
 3. Launch **EchoLRC** from the desktop/start menu, drop an audio file in, click **开始识别** ("Start recognition").
 4. When done, select segments on the timeline or in the grid to edit text/timings, then click **重新导出** ("Re-export").
+
+> Permissions: installing into a protected directory without elevation failed with "无法写入: …" (confirmed by the user to be caused by missing administrator rights). The installer now runs elevated (`RequestExecutionLevel admin`); for a silent install start `setup.exe /S [/D=target]` from an already-elevated shell. Uninstall from Settings → Apps or the Start Menu (UAC prompt again).
 
 Portable: copy `dist-win/EchoLRC/` anywhere and run `EchoLRC.exe` or `echolrc-cli.exe`; the adjacent `ffmpeg/` and `models/` folders are discovered automatically.
 
