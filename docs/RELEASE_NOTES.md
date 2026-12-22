@@ -48,7 +48,8 @@
 3. **修复窗口化/窄窗口文字被遮挡**：新增 `ElidedLabel` 自动省略标签（带完整文本 tooltip），用于播放器当前文件名、任务队列计数、歌词校对标题/元信息；新增 `FlowLayout` 自适应流式布局，参数/格式/高级选项/导入按钮在宽度不足时自动折行；最小窗口从 1180×760 放宽到 **860×560**，按钮/下拉/输入框最小宽度与省略策略重整；英文长标题在 900×600 下也完整显示不越界。离屏截图在 1430×880、900×580、980×620 下验证。
 4. **重做下拉框与勾选框**：新增自绘 `AppComboBox`（30px 高、细描边圆角、悬停/聚焦蓝色边框、自绘细线 chevron、弹出项 30px 行高 + hover/选中态圆角高亮、可编辑识别语言透明内嵌编辑框）与 `AppCheckBox`（16px 圆角方框、细描边、悬停/焦点反馈、自绘对勾 Path、支持半选、文字优先省略）。识别参数表单不再用刻板四列表格：左侧紧凑标签 + 弹性列宽；导出格式/高级选项用流式布局随窗口重排。
 - **验证（如实）**：Windows GUI 经 `tools\build-win-gui.cmd` 全量重编通过；离屏渲染 4 组（深/浅 × 中/英）+ 窄窗口 2 组，像素采样确认顶栏删除（仅剩菜单栏，顶部与面板为 `#1E1F22/#2B2D30`，浅色 `#F7F8FA/#FFFFFF`）；900×580 与 980×620 下 ASCII 轮廓显示布局完整；`ECHOLRC_UI_PANELS` 掩码（31/18 等）验证面板确实隐藏并重新分配空间；`ECHOLRC_UI_WINDOW=WxH` 仅用于截图尺寸测试。**鼠标拖拽分割条/点击菜单/下拉弹层的交互未能在无显示器 offscreen 环境点击验证**（代码走标准 QSplitter 与 QMenu/QAction 路径）。
-- **Windows 安装器** 已用新版 GUI/CLI 重编（204,411,168 字节）；**Android release APK** 已用新版布局/Java 以正式密钥重编（61,095,539 字节，v2/v3 签名，无 INTERNET 权限，6 个 arm64 库）；Android 真机/模拟器仍未运行。Linux GUI 需由 GitHub Actions 用新版源码重编（push 后 run 自动触发），本轮未在 Linux 实机重新产出新二进制。
+- **Windows 安装器** 已用新版 GUI/CLI 重编（204,411,168 字节）；**Android release APK** 已用新版布局/Java 以正式密钥重编（61,095,539 字节，v2/v3 签名，无 INTERNET 权限，6 个 arm64 库）；Android 真机/模拟器仍未运行。**Linux GUI 已由 GitHub Actions 用新版 UI 源码重编**（run `51048429686` 的 Linux job；新版 ELF `EchoLRC-0.4.0-linux-x64-gui` 4,498,184 字节、UI 深/浅截图 196,126 / 175,397 字节，旧版 4,412,736 已在 Release 替换为新版）。
+- **最终 CI 全绿**：run `51050734491`（main `cef2bd7`）三平台全部 success（Linux GUI 构建、Windows GUI CI、Android debug 校验 APK）；Android CI 曾两次因 Maven Central 对共享 runner 返回 HTTP 429 失败，现已在 workflow 中用 `~/.gradle/init.gradle` 注入阿里云 Maven 镜像（不改应用仓库配置），同时 `50a00f8` 的 tag run `51048350271` 三平台 success。tag `v0.4.0` 已更新到最新 UI 提交。
 - 截图：`docs/screenshots/windows-gui-dark-zh.png`、`windows-gui-light-en.png`、`windows-gui-narrow-dark-zh.png`。
 
 ## 亮点
