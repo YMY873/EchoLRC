@@ -361,9 +361,9 @@ python scripts/linux/build_packages.py `
 | 核心单元测试 `echolrc-tests`（时间格式 LRC/SRT/VTT/TXT、LRC 解析往返、偏移/合并/拆分/长句切分/归一化、模型分级、配置往返、模型导入、导出、诊断） | ✅ 全部通过（`全部单元测试通过`） |
 | 真实 whisper.cpp 推理（Windows 内置源码，ggml-tiny-q5_1.bin） | ✅ 中文 MP3（4.85s）识别 2 句：「今天天氣很好」「我們一起去公園散步吧」；英文 M4A（9.35s）识别输出 1 段；**批量模式 7/7 全部成功**；修复 abort 回调 bug 后在 Debian 13 也通过 |
 | MP3 ID3v2 USLT + SYLT 写入/读取 | ✅ `echolrc embed` 写入后 `echolrc inspect` 回读 USLT 全文 + SYLT 2 句时间/文本；生成 `*.bak` |
-| Windows GUI 渲染 | ✅ 使用 `--screenshot docs/screenshots/gui-main.png`（1420×880）渲染；逐像素检查确认任务列表、参数区、时间轴字幕块（31945 个蓝色像素）、歌词表均有内容。无可用 vision 模型，未做人工观感评审 |
-| Windows 安装包 | ✅ NSIS 3.11 编译成功（94.6 MB），包含 GUI/CLI、内置模型、FFmpeg、文档、卸载程序；结构可用 7-Zip 类工具检查。⚠️ **静默安装验证在当前受限环境挂起**（安装器进程未在 25s 内退出），未完成安装→运行→卸载的自动化验证，建议在普通桌面环境手动双击验证 |
-| Android APK 构建 | ✅ Gradle 9.8.1 + AGP 9.4.1 + compileSdk 37 + NDK r27 构建成功（最终约 61 MB，含调试信息）；`aapt dump badging` 确认权限清单（**无 INTERNET**）、原生码 `arm64-v8a`；确认 APK 含 4 个原生库与内置模型；`apksigner verify` 通过（debug 签名） |
+| Windows GUI 渲染 | ✅ v0.4.1 `--screenshot`（1420×880 深/浅、900×580 窄窗、标签页/自定义）：六个可停靠工具窗口（项目目录树、任务队列、识别参数、播放器、时间轴、歌词校对）全部渲染并可持久化；停靠/标签/浮动/隐藏布局经隔离 `ui/dockState` 往返恢复。无可用 vision 模型，未做人工观感评审；真实鼠标拖拽手感需人工确认 |
+| Windows 安装包 | ✅ NSIS 3.11 编译成功 `EchoLRC-0.4.1-win64-setup.exe`（152 MB），含 GUI/CLI、FFmpeg、sherpa-onnx DLL、嵌入式 Python 3.12 + faster-whisper 运行时、tiny 模型、文档、卸载程序。⚠️ 本机为受限非管理员环境，未做静默安装自动化验证；建议在普通桌面双击完成安装→运行→卸载 |
+| Android APK | ✅ v0.4.1 `EchoLRC-0.4.1-arm64-v8a-release.apk`（61,095,543 字节，正式签名 v2/v3）；`aapt dump badging`：versionCode 5、versionName 0.4.1、arm64-v8a、无 INTERNET；`adb push` + `pm install -r -t` 在真机（25079RPDCC / Android 17）覆盖安装并冷启动 `MainActivity` 驻留前台 |
 | Linux x86_64 ELF | ✅ Zig 交叉编译成功，ELF64 x86_64，glibc 需求 ≤2.28 |
 | Linux ARM64 ELF | ✅ Zig 交叉编译成功（`-DGGML_CPU_REPACK=OFF`），ELF64 AArch64（machine=183） |
 | Linux deb/rpm | ✅ 4 个包生成成功；解析 deb 确认架构 amd64/arm64、依赖 ffmpeg、postinst、文件清单（`/usr/bin/echolrc-cli`、`/usr/bin/echolrc` 相对符号链接、`/usr/share/echolrc/models/ggml-tiny-q5_1.bin`、文档）；rpm 有合法 lead/header、x86_64/aarch64 字符串。✅ **在真实 Debian 13 (trixie) x86_64 虚拟机（SSH，4 vCPU / 2 GB）上 `sudo dpkg -i echolrc_0.4.1_amd64.deb` 安装成功**：`echolrc doctor`、中文 MP3 识别 2 句、显式 zh/en 识别、`batch` 混合 MP3/FLAC/M4A 且 `--language auto` 自动检测中/英文 3/3 并写入嵌套目录 LRC+SRT、`lrc` 转换、`config set/show`、`embed` + `inspect` 回读 USLT+SYLT 及 `.bak` 均通过。⚠️ ARM64 包与 RPM 未在对应真机安装运行 |
