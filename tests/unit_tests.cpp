@@ -3,8 +3,10 @@
 #include "echolrc/log.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 

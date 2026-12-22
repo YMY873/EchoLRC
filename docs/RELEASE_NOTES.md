@@ -4,6 +4,8 @@
 
 ## 亮点
 
+> **v0.4.0 之后的本轮补充（提交 `ae43b43`，本地构建，尚未上传 Release）**：新增独立的三端本地日志组件（`include/echolrc/log.hpp`、`src/core/log.cpp`、`Android AppLog.java`），桌面默认写到 `桌面/EchoLRC-Logs/echolrc-YYYYMMDD.log`（不可写时回退程序目录、TEMP），Android 写到 `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`（写失败保留私有 `files/logs/` 重试）；日志记录启动、FFmpeg、模型加载、识别失败原因、导出与任务结果。GUI「帮助 → 打开日志文件夹」，`echolrc doctor` 显示日志位置，`ECHOLRC_LOG_LEVEL=debug` 可输出 FFmpeg 详细调用。新增单测覆盖级别/中文/多行/追加/回退。所有 Windows/Linux/Android 安装包已用含该组件的二进制重编（校验值见 `dist/SHA256SUMS.txt`）；Windows 安装器「无法写入」问题本轮未修复。Android 真机上的 Download 写入尚未实测。
+
 EchoLRC 0.4.0 是首个可交付版本：**纯本地离线**的音频转文字 / 歌词 / 字幕工具，覆盖 Windows x64 桌面端、Linux x64 / ARM64 命令行、Android arm64-v8a 应用。
 
 - **whisper.cpp 真实离线识别**（内置源码 + 官方 MIT 许可 + ggml CPU 后端），无需任何云端 API。
