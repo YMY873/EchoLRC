@@ -21,7 +21,7 @@
     <string name="clear_finished">清除已完成</string>
     <string name="task_list_header">任务队列（点击任务查看歌词、校对与导出）</string>
     <string name="empty_hint">还没有任务。\n点击“＋ 音频”选择 MP3 / WAV / FLAC / M4A（可多选）。\n识别结果可校对后导出 LRC / SRT / VTT / TXT，\nMP3 可写入 ID3v2 USLT + SYLT 歌词标签。</string>
-    <string name="privacy_footer">零网络权限 · 无账号 · 无埋点 · 不上传任何音频与文本\n识别在本地前台服务中进行，离开应用也会继续处理队列</string>
+    <string name="privacy_footer">零网络权限 · 无账号 · 无埋点 · 不上传任何音频与文本\n识别在本地前台服务中进行，离开应用也会继续处理队列\n运行日志：Download/EchoLRC-Logs/echolrc-日期.log</string>
 
     <string name="edit_lrc">校对歌词</string>
     <string name="export_to_folder">导出到文件夹</string>

@@ -1,5 +1,6 @@
-﻿// 输出文件导出、MP3 内嵌歌词（ID3v2 USLT + SYLT，TagLib 实现）与环境诊断
+// 输出文件导出、MP3 内嵌歌词（ID3v2 USLT + SYLT，TagLib 实现）与环境诊断
 #include "echolrc/echolrc.h"
+#include "echolrc/log.hpp"
 
 #include "transcribe_internal.h"
 
@@ -363,6 +364,7 @@ ExportResult exportOutputs(const std::string &audioPath, const std::vector<Segme
     fs::create_directories(outDir, ec);
     if (ec) {
         result.error = "无法创建输出目录: " + outDir.u8string();
+        logError("export", result.error + "（" + ec.message() + "）");
         return result;
     }
     std::string base = options.baseName.empty() ? audio.stem().u8string() : options.baseName;
@@ -379,6 +381,7 @@ ExportResult exportOutputs(const std::string &audioPath, const std::vector<Segme
         std::string err;
         if (!writeTextFile(target.u8string(), content, &err)) {
             result.error = err;
+            logError("export", "写出失败: " + target.u8string() + "；" + err);
             return result;
         }
         result.files.push_back(target.u8string());
@@ -391,15 +394,18 @@ ExportResult exportOutputs(const std::string &audioPath, const std::vector<Segme
             std::string err;
             if (!writeMp3Lyrics(audioPath, segments, options.metadata, options.backup, &err)) {
                 result.error = err;
+                logError("export", "MP3 内嵌歌词写入失败: " + audioPath + "；" + err);
                 return result;
             }
             result.files.push_back(audioPath + " (ID3v2 USLT+SYLT)");
         } else {
             result.error = "MP3 内嵌歌词仅支持 .mp3 输入（当前: " + ext + "）";
+            logError("export", result.error);
             return result;
         }
     }
     result.ok = true;
+    logInfo("export", "导出完成：" + std::to_string(result.files.size()) + " 个文件 → " + outDir.u8string());
     return result;
 }
 

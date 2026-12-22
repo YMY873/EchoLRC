@@ -1,5 +1,6 @@
 // 语音识别管线：FFmpeg 标准化 → 可选人声分离/降噪 → 分块 → whisper.cpp → 时间轴校正
 #include "echolrc/echolrc.h"
+#include "echolrc/log.hpp"
 
 #include "transcribe_internal.h"
 
@@ -83,9 +84,13 @@ bool runFfmpegToWav(const std::string &ffmpeg, const std::string &input, const s
     args.insert(args.end(), {"-vn", "-map_metadata", "-1", "-ac", "1", "-ar", "16000", "-sample_fmt", "s16", "-c:a",
                              "pcm_s16le", "-f", "wav", output});
     ProcessResult r = runProcessArgs(args);
-    if (std::getenv("ECHOLRC_DEBUG_PROCESS")) {
-        for (const auto &s : args) fprintf(stderr, "[arg] %s\n", s.c_str());
-        fprintf(stderr, "[exit] %d\n[out] %s\n", r.exitCode, r.output.c_str());
+    std::string command;
+    for (const auto &s : args) command += (command.empty() ? "" : " ") + s;
+    logDebug("ffmpeg", "执行: " + command);
+    if (r.exitCode != 0) {
+        logError("ffmpeg", "退出码 " + std::to_string(r.exitCode) + "，输出: " + r.output);
+    } else {
+        logDebug("ffmpeg", "退出码 0");
     }
     return r.exitCode == 0;
 }
@@ -95,16 +100,17 @@ PreparedAudio prepareAudio(const std::string &audioPath, const TranscribeOptions
     std::error_code ec;
     if (!fs::exists(fs::u8path(audioPath), ec)) {
         prep.error = "音频文件不存在: " + audioPath;
+        logError("transcribe", prep.error);
         return prep;
     }
     const std::string ffmpeg = options.ffmpegPath.empty() ? findFfmpeg() : options.ffmpegPath;
     if (ffmpeg.empty()) {
         prep.error = "未找到 FFmpeg。请安装 FFmpeg 并加入 PATH，或在配置中设置 ffmpegPath。";
+        logError("transcribe", prep.error);
         return prep;
     }
     // 临时目录：系统临时目录下的 echolrc-<pid>-<time>
     fs::path baseTmp = fs::temp_directory_path(ec);
-    if (std::getenv("ECHOLRC_DEBUG_PROCESS")) fprintf(stderr, "[tempdir] %s ec=%s\n", baseTmp.u8string().c_str(), ec.message().c_str());
     fs::path tmpRoot = baseTmp / ("echolrc-" + std::to_string(static_cast<long long>(
 #ifdef _WIN32
         GetCurrentProcessId()
@@ -113,7 +119,6 @@ PreparedAudio prepareAudio(const std::string &audioPath, const TranscribeOptions
 #endif
         )) + "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(tmpRoot, ec);
-    if (std::getenv("ECHOLRC_DEBUG_PROCESS")) fprintf(stderr, "[tmp] %s ec=%s exists=%d\n", tmpRoot.u8string().c_str(), ec.message().c_str(), (int)fs::exists(tmpRoot));
     if (!fs::exists(tmpRoot)) {
         // 某些沙箱环境禁止在系统 TEMP 建目录：退回工作目录
         std::error_code ec2;
@@ -128,6 +133,7 @@ PreparedAudio prepareAudio(const std::string &audioPath, const TranscribeOptions
         ec = ec2;
     }
     prep.tempDir = true;
+    logDebug("transcribe", "临时目录: " + tmpRoot.u8string() + "；FFmpeg: " + ffmpeg);
 
     std::string sourceForAsr = audioPath;
 
@@ -152,8 +158,9 @@ PreparedAudio prepareAudio(const std::string &audioPath, const TranscribeOptions
 #endif
         if (r.exitCode == 0 && fs::exists(fs::u8path(sepOut), ec)) {
             sourceForAsr = sepOut;
-        } else if (progress) {
-            progress(5, "人声分离命令失败，改为直接使用原音频");
+        } else {
+            logWarn("transcribe", "人声分离命令失败（退出码 " + std::to_string(r.exitCode) + "），改为直接使用原音频");
+            if (progress) progress(5, "人声分离命令失败，改为直接使用原音频");
         }
         if (cancel && cancel()) {
             prep.error = "已取消";
@@ -165,11 +172,13 @@ PreparedAudio prepareAudio(const std::string &audioPath, const TranscribeOptions
     if (progress) progress(8, "正在用 FFmpeg 标准化音频（16kHz 单声道 16bit PCM）…");
     if (!runFfmpegToWav(ffmpeg, sourceForAsr, fullWav, options)) {
         prep.error = "FFmpeg 音频解码失败（文件可能损坏或格式不受支持）";
+        logError("transcribe", prep.error + "；输入: " + audioPath);
         return prep;
     }
     prep.wavPath = fullWav;
     prep.duration = wavDurationSeconds(fullWav);
     prep.ok = true;
+    logInfo("transcribe", "音频标准化完成，时长 " + std::to_string(prep.duration) + "s；输入: " + audioPath);
     return prep;
 }
 
@@ -181,12 +190,15 @@ TranscribeResult transcribePrepared(const PreparedAudio &prep, const TranscribeO
     result.modelPath = options.modelPath;
     result.language = options.language.empty() ? "auto" : options.language;
     result.durationSeconds = prep.duration;
+    logInfo("transcribe", "开始识别：engine=" + result.engine + "，language=" + result.language +
+                              "，model=" + options.modelPath + "，useGpu=" + (options.useGpu ? "true" : "false"));
     auto started = std::chrono::steady_clock::now();
 
     bool engineOk = true;
     Engine engineType = parseEngine(options.engine, &engineOk);
     if (!engineOk) {
         result.error = "未知的识别引擎: " + options.engine;
+        logError("transcribe", result.error);
         return result;
     }
 
@@ -195,10 +207,12 @@ TranscribeResult transcribePrepared(const PreparedAudio &prep, const TranscribeO
     if (engineType == Engine::WhisperCpp) {
         if (!hasWhisperSupport()) {
             result.error = "构建时未启用 whisper.cpp（ECHOLRC_WITH_WHISPER=OFF）";
+            logError("transcribe", result.error);
             return result;
         }
         if (options.modelPath.empty() || !fs::exists(fs::u8path(options.modelPath))) {
             result.error = "模型文件不存在: " + options.modelPath + "。请导入 ggml-*.bin 模型。";
+            logError("transcribe", result.error);
             return result;
         }
         const double total = prep.duration > 0.0 ? prep.duration : 1.0;
@@ -224,6 +238,7 @@ TranscribeResult transcribePrepared(const PreparedAudio &prep, const TranscribeO
                 chunkOpts.normalizeLoudness = false;
                 if (!runFfmpegToWav(ffmpeg, prep.wavPath, tmp.u8string(), chunkOpts, chunkStart, chunkLength)) {
                     result.error = "分块裁剪失败（FFmpeg）";
+                    logError("transcribe", result.error + "；分块 " + std::to_string(chunk) + "/" + std::to_string(chunks));
                     return result;
                 }
                 // 切块 WAV 的时长
@@ -248,6 +263,7 @@ TranscribeResult transcribePrepared(const PreparedAudio &prep, const TranscribeO
                     return result;
                 }
                 result.error = partial.error;
+                logError("transcribe", "whisper.cpp 识别失败：" + result.error);
                 return result;
             }
             for (auto seg : partial.segments) {
@@ -262,6 +278,7 @@ TranscribeResult transcribePrepared(const PreparedAudio &prep, const TranscribeO
         if (!partial.ok) {
             result.error = partial.error;
             result.cancelled = partial.cancelled;
+            logError("transcribe", "外部引擎识别失败：" + result.error);
             return result;
         }
         allSegments = partial.segments;
@@ -277,6 +294,10 @@ TranscribeResult transcribePrepared(const PreparedAudio &prep, const TranscribeO
     result.segments = std::move(allSegments);
     result.ok = true;
     result.elapsedSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    logInfo("transcribe", "识别完成：engine=" + (result.engine.empty() ? options.engine : result.engine) +
+                              "，language=" + result.language + "，分块=" + std::to_string(result.chunkCount) +
+                              "，分段=" + std::to_string(result.segments.size()) + "，耗时=" +
+                              std::to_string(result.elapsedSeconds) + "s");
     if (progress) progress(100, "识别完成");
     return result;
 }
@@ -290,6 +311,7 @@ TranscribeResult transcribeStandardWav(const std::string &wavPath, const Transcr
     if (!fs::exists(fs::u8path(wavPath), ec)) {
         TranscribeResult r;
         r.error = "WAV 文件不存在: " + wavPath;
+        logError("transcribe", r.error);
         return r;
     }
     prep.wavPath = wavPath;
@@ -312,6 +334,7 @@ TranscribeResult transcribeFile(const std::string &audioPath, const TranscribeOp
     if (!prep.ok) {
         result.error = prep.error;
         result.cancelled = (prep.error == "已取消");
+        if (result.cancelled) logInfo("transcribe", "识别已取消");
         return result;
     }
     result = transcribePrepared(prep, options, progress, cancel);
@@ -363,9 +386,11 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
 
     whisper_context_params cparams = whisper_context_default_params();
     cparams.use_gpu = options.useGpu;
+    logInfo("whisper", "加载模型: " + modelPath);
     whisper_context *ctx = whisper_init_from_file_with_params(modelPath.c_str(), cparams);
     if (!ctx) {
         result.error = "无法加载 whisper 模型: " + modelPath + "（请确认是 ggml-*.bin 格式）";
+        logError("whisper", result.error);
         return result;
     }
 
@@ -385,6 +410,8 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
     params.max_len = 0;
     params.split_on_word = false;
     params.suppress_nst = true;
+    logDebug("whisper", "推理参数：threads=" + std::to_string(params.n_threads) + "，language=" +
+                            std::string(params.language ? params.language : "") + "，beam=5");
     if (!options.initialPrompt.empty()) params.initial_prompt = options.initialPrompt.c_str();
 
     WhisperProgressState progressState;
@@ -429,6 +456,7 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
     if (pcm.size() < 1600) {
         whisper_free(ctx);
         result.error = "音频有效采样不足 0.1 秒，无法识别: " + wavPath;
+        logError("whisper", result.error);
         return result;
     }
 
@@ -438,12 +466,14 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
         // whisper.cpp 自动语言检测在部分平台/短音频上可能失败（本机 Linux 实测 -3/-6）。
         // 不更换引擎：彻底丢弃失败后的 context（其内部状态可能已被破坏），重新加载同一模型，
         // 以中文（常见使用场景）显式解码。仅当用户语言为 auto 时触发。
+        logWarn("whisper", "自动语言检测/解码失败（错误码 " + std::to_string(ret) + "），重新加载模型并以 zh 重试");
         whisper_free(ctx);
         params.detect_language = false;
         params.language = "zh";
         ctx = whisper_init_from_file_with_params(modelPath.c_str(), cparams);
         if (!ctx) {
             result.error = "自动语言检测失败，重新加载模型也失败: " + modelPath;
+            logError("whisper", result.error);
             return result;
         }
         ret = whisper_full(ctx, params, pcm.data(), static_cast<int>(pcm.size()));
@@ -456,6 +486,7 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
             result.cancelled = true;
         } else {
             result.error = "whisper.cpp 推理失败（错误码 " + std::to_string(ret) + "）。可尝试在界面上把识别语言从 auto 改为具体语言（如 zh 或 en）。";
+            logError("whisper", "推理失败（错误码 " + std::to_string(ret) + "）");
         }
         return result;
     }
@@ -479,6 +510,7 @@ TranscribeResult runWhisperEngine(const std::string &wavPath, const std::string 
     }
     whisper_free(ctx);
     result.ok = true;
+    logInfo("whisper", "推理完成：语言=" + result.language + "，分段=" + std::to_string(result.segments.size()));
     return result;
 }
 #else

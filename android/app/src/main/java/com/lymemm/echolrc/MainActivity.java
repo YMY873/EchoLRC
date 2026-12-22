@@ -98,6 +98,7 @@ public class MainActivity extends AppCompatActivity {
                     int n;
                     while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 } catch (Exception e) {
+                    AppLog.error("ui", "导入模型失败: " + e.getClass().getSimpleName() + ": " + e.getMessage());
                     Toast.makeText(this, R.string.toast_import_failed, Toast.LENGTH_LONG).show();
                     return;
                 }
@@ -131,6 +132,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        AppLog.info("ui", "MainActivity 创建");
 
         spinnerModel = findViewById(R.id.spinnerModel);
         spinnerLanguage = findViewById(R.id.spinnerLanguage);
@@ -383,6 +385,7 @@ public class MainActivity extends AppCompatActivity {
         // 按用户选择的格式重新写出到应用私有导出目录，再复制到 SAF 目录
         JSONObject exp = NativeCore.parseJson(NativeCore.exportFormats(task.lrcText, task.title, task.outputDir, o.formats, 0));
         if (!exp.optBoolean("ok", false)) {
+            AppLog.error("ui", "导出任务失败: " + exp.optString("error", ""));
             Toast.makeText(MainActivity.this, getString(R.string.toast_export_failed, exp.optString("error", "")), Toast.LENGTH_LONG).show();
             return;
         }
@@ -424,8 +427,12 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             Toast.makeText(this, getString(R.string.toast_export_done, count), Toast.LENGTH_LONG).show();
+            AppLog.info("ui", "导出任务 #" + task.id + " 到文件夹完成，文件数=" + count);
+            AppLog.syncToDownload(this);
         } catch (Exception e) {
+            AppLog.error("ui", "导出任务失败: " + e.getClass().getSimpleName() + ": " + e.getMessage());
             Toast.makeText(this, getString(R.string.toast_export_failed, String.valueOf(e.getMessage())), Toast.LENGTH_LONG).show();
+            AppLog.syncToDownload(this);
         }
     }
 }

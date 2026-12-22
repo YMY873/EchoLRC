@@ -176,6 +176,7 @@ $bt = "$env:ANDROID_HOME\build-tools\36.0.0"
 
 ## 6. 运行时行为与限制
 
+- **日志组件**：`AppLog`（`android/app/src/main/java/com/lymemm/echolrc/AppLog.java`）+ JNI 日志 sink。`AppLog.init` 在 `EchoApp.onCreate` 准备私有 `files/logs/`；Java 层事件与 C++ 核心日志（经 `NativeCore.setLogSink()` 注册的 sink 转发到 `AppLog.appendNative`）按天写入私有 `echolrc-YYYY-MM-DD.log`，再由后台单线程写出到公共 `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`。Android 10+ 用 `MediaStore.Downloads`：当天文件不存在时 `insert` 新文件并写 `# EchoLRC android log` 头 + 本次内容；已存在时先读本应用当天日志，再以 `"wt"` 整文件重写为「旧内容 + 本次内容」，因此同一天的多次同步不会丢失较早的日志，且不依赖各 ROM 对追加模式的支持。无需存储权限、不增加 Manifest 权限。写失败时私有文件保留，在 `EchoApp.onCreate`、`RecognizeService` 任务结束、`fail()` 与导出完成时重试。Android 8/9 直接写公共 Download（本应用不声明 `WRITE_EXTERNAL_STORAGE`，可能失败并保留在私有文件）。真机/模拟器上的实际写入尚未验证。
 - **模型**：首次启动复制内置 tiny；导入模型从 SAF 选文件到私有 `files/models/`（同名覆盖）。导入 `.onnx` 只会列出，当前引擎不加载。
 - **识别**：`RecognizeService` 在 `workLoop` 串行领取 PENDING 任务，`process()`：
   1. 复制 SAF/路径音频到 `files/work/<id>/source.<ext>`；
@@ -195,6 +196,7 @@ $bt = "$env:ANDROID_HOME\build-tools\36.0.0"
 ## 7. 未在 Android 设备上验证的项目
 
 - 真机/模拟器上的 UI 布局、SAF 选择、识别、前台服务、导出。
+- `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log` 在真机上的实际写入/多次追加（尤其不同厂商 ROM 对 MediaStore `"wa"` 的支持）与 Android 8/9 无存储权限时的私有缓存回退。
 - MediaCodec/FFmpeg 对特定编码的 M4A/FLAC 解码。
 - 长音频（>5 分钟）未在 Android 上分块（JNI `transcribeStandardWav` 直接传入全 WAV；内存与时间随音频线性增长，长音频建议桌面处理或后续加入分块）。
 - 本机 Gradle 环境为 JDK 25；若在 Android Studio 预览/模拟器上遇到工具链版本问题，请使用 JDK 17 或 21 LTS。

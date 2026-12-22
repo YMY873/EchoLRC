@@ -1,5 +1,6 @@
-﻿// EchoLRC 核心单元测试（无第三方测试框架，返回非零表示失败）
+// EchoLRC 核心单元测试（无第三方测试框架，返回非零表示失败）
 #include "echolrc/echolrc.h"
+#include "echolrc/log.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -291,6 +292,106 @@ void testDiagnostics() {
     CHECK(!d.platform.empty());
 }
 
+void testLog() {
+    LogLevel parsed = LogLevel::Info;
+    CHECK(parseLogLevel("debug", &parsed) && parsed == LogLevel::Debug);
+    CHECK(parseLogLevel("WARNING", &parsed) && parsed == LogLevel::Warn);
+    CHECK(parseLogLevel("e", &parsed) && parsed == LogLevel::Error);
+    CHECK(!parseLogLevel("verbose", &parsed));
+    CHECK(std::string(logLevelName(LogLevel::Error)) == "ERROR");
+
+    Logger &logger = Logger::instance();
+    CHECK(logger.open("", "test") == false);
+    CHECK(!logger.lastError().empty());
+
+    // 中文目录 + 按天文件 + 级别过滤 + 多行消息
+    fs::path dir = fs::current_path() / fs::u8path("test-tmp-logs") / fs::u8path("日志 目录");
+    std::string err;
+    CHECK(logger.open(dir.u8string(), "test"));
+    CHECK(err.empty());
+    CHECK(logger.isOpen());
+    CHECK(fs::exists(fs::u8path(logger.filePath())));
+    const std::string firstFile = logger.filePath();
+    logger.setLevel(LogLevel::Warn);
+    CHECK(!logger.isEnabled(LogLevel::Info));
+    CHECK(logger.isEnabled(LogLevel::Warn));
+    logger.write(LogLevel::Info, "unit", "不应写入-debug线");
+    logger.write(LogLevel::Warn, "unit", "中文告警第一行\n第二行含 details=42");
+    logger.write(LogLevel::Error, "unit", "失败 <&> \"quoted\"");
+    logger.flush();
+    bool ok = false;
+    const std::string content = readTextFile(firstFile, &ok);
+    CHECK(ok);
+    CHECK(content.find("# EchoLRC ") != std::string::npos);
+    CHECK(content.find("channel=test") != std::string::npos);
+    CHECK(content.find("不应写入-debug线") == std::string::npos);
+    CHECK(content.find("[WARN] [unit] 中文告警第一行") != std::string::npos);
+    CHECK(content.find("\n") != std::string::npos);
+    CHECK(content.find("第二行含 details=42") != std::string::npos);
+    CHECK(content.find("[ERROR] [unit] 失败 <&> \"quoted\"") != std::string::npos);
+
+    // sink（Android JNI 转发路径）：关闭文件后仍可接收；sink 异常不影响调用方
+    logger.close();
+    CHECK(!logger.isOpen());
+    int sinkCount = 0;
+    LogLevel lastLevel = LogLevel::Info;
+    std::string lastCategory;
+    std::string lastMessage;
+    logger.setSink([&](LogLevel level, const std::string &category, const std::string &message) {
+        ++sinkCount;
+        lastLevel = level;
+        lastCategory = category;
+        lastMessage = message;
+        throw std::runtime_error("sink failure must be swallowed");
+    });
+    logger.write(LogLevel::Error, "jni", "转发测试");
+    CHECK(sinkCount == 1);
+    CHECK(lastLevel == LogLevel::Error);
+    CHECK(lastCategory == "jni");
+    CHECK(lastMessage == "转发测试");
+    logger.setSink(nullptr);
+    logger.write(LogLevel::Error, "jni", "无 sink 且未打开文件时不应崩溃");
+    logger.setLevel(LogLevel::Info);
+
+    // 默认日志目录：ECHOLRC_LOG_DIR 显式指定时只尝试该目录；不可写时 openDefaultLog 返回空
+#ifdef _WIN32
+    _putenv_s("ECHOLRC_LOG_DIR", (dir / "explicit").u8string().c_str());
+#else
+    setenv("ECHOLRC_LOG_DIR", (dir / "explicit").u8string().c_str(), 1);
+#endif
+    const std::string openedExplicit = openDefaultLog("test");
+    CHECK(!openedExplicit.empty());
+    CHECK(openedExplicit.find("explicit") != std::string::npos);
+    CHECK(fs::exists(fs::u8path(openedExplicit)));
+    logger.close();
+    // 显式指向不可写目录（用一个普通文件当目录）时必须失败而不是悄悄换目录
+    fs::path blocker = dir / "not-a-directory";
+    CHECK(writeTextFile(blocker.u8string(), "x"));
+#ifdef _WIN32
+    _putenv_s("ECHOLRC_LOG_DIR", blocker.u8string().c_str());
+#else
+    setenv("ECHOLRC_LOG_DIR", blocker.u8string().c_str(), 1);
+#endif
+    CHECK(openDefaultLog("test").empty());
+#ifdef _WIN32
+    _putenv_s("ECHOLRC_LOG_DIR", "");
+#else
+    unsetenv("ECHOLRC_LOG_DIR");
+#endif
+
+    // 再次打开应追加同一文件而不是覆盖
+    CHECK(logger.open(dir.u8string(), "test"));
+    logger.write(LogLevel::Info, "unit", "追加行");
+    logger.close();
+    const std::string content2 = readTextFile(firstFile, &ok);
+    CHECK(ok);
+    CHECK(content2.find("中文告警第一行") != std::string::npos);
+    CHECK(content2.find("追加行") != std::string::npos);
+
+    std::error_code ec;
+    fs::remove_all(fs::current_path() / "test-tmp-logs", ec);
+}
+
 }  // namespace
 
 int main() {
@@ -300,6 +401,7 @@ int main() {
     testModels();
     testExport();
     testDiagnostics();
+    testLog();
     if (g_failures == 0) {
         std::cout << "全部单元测试通过\n";
         return 0;

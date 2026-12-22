@@ -310,6 +310,7 @@ public class RecognizeService extends Service {
         super.onCreate();
         ensureLoaded(this);
         createChannel();
+        AppLog.info("service", "RecognizeService 创建");
     }
 
     private void createChannel() {
@@ -426,6 +427,7 @@ public class RecognizeService extends Service {
             broadcastFromService();
             updateNotification("空闲");
             stopForeground(STOP_FOREGROUND_DETACH);
+            AppLog.syncToDownload(this);
             stopSelf();
         }
     }
@@ -442,6 +444,7 @@ public class RecognizeService extends Service {
             return dest.getAbsolutePath();
         } catch (Exception e) {
             Log.w(TAG, "copy audio failed", e);
+            AppLog.error("service", "复制音频失败: " + e.getClass().getSimpleName() + ": " + e.getMessage());
             return null;
         }
     }
@@ -457,9 +460,12 @@ public class RecognizeService extends Service {
 
         String input = copyToPrivate(task.sourceUri, source);
         if (input == null) {
+            AppLog.error("service", "任务 #" + task.id + " 无法读取音频: " + task.displayName);
             fail(task, "无法读取音频文件（请重新选择文件，确认应用有访问权限）");
             return;
         }
+        AppLog.info("service", "任务 #" + task.id + " 开始处理: " + task.displayName + "，语言=" + opts.language
+                + "，模型=" + opts.modelPath);
         task.audioPath = input;
         if (task.isMp3) {
             task.mp3Path = input;
@@ -469,6 +475,7 @@ public class RecognizeService extends Service {
         File wav = new File(dir, "standard.wav");
         String convErr = MediaBridge.convertToWav(input, wav.getAbsolutePath());
         if (!convErr.isEmpty()) {
+            AppLog.error("service", "任务 #" + task.id + " libffmpeg 转 WAV 失败: " + convErr);
             fail(task, convErr);
             return;
         }
@@ -485,15 +492,19 @@ public class RecognizeService extends Service {
                 opts.threads, false, opts.maxChars, opts.offset, listener);
         JSONObject r = NativeCore.parseJson(result);
         if (!r.optBoolean("ok", false)) {
+            AppLog.error("service", "任务 #" + task.id + " whisper 识别失败: " + r.optString("error", ""));
             fail(task, r.optString("error", "识别失败"));
             return;
         }
         JSONArray arr = r.optJSONArray("segments");
         List<LrcUtils.Segment> segs = LrcUtils.fromJson(arr);
         if (segs.isEmpty()) {
+            AppLog.warn("service", "任务 #" + task.id + " 未识别到语音内容（可能为静音或模型不匹配）");
             fail(task, "没有识别到语音内容（可能音频为静音或模型不匹配）");
             return;
         }
+        AppLog.info("service", "任务 #" + task.id + " 识别完成：语言=" + r.optString("language", opts.language)
+                + "，分段=" + segs.size());
         task.language = r.optString("language", opts.language);
         task.engine = r.optString("engine", "whisper.cpp");
         task.lrcText = LrcUtils.toLrc(segs, task.title);
@@ -509,6 +520,7 @@ public class RecognizeService extends Service {
         persist();
         JSONObject exp = NativeCore.parseJson(NativeCore.exportFormats(task.lrcText, task.title, task.outputDir, opts.formats, 0));
         if (!exp.optBoolean("ok", false)) {
+            AppLog.error("service", "任务 #" + task.id + " 导出失败: " + exp.optString("error", ""));
             fail(task, "导出失败：" + exp.optString("error", ""));
             return;
         }
@@ -519,8 +531,10 @@ public class RecognizeService extends Service {
                 JSONObject emb = NativeCore.parseJson(NativeCore.writeMp3Lyrics(task.mp3Path, task.lrcText, opts.backup));
                 if (emb.optBoolean("ok", false)) {
                     task.embedResult = "MP3 内嵌歌词：已写入 USLT+SYLT（私有目录副本；点击“导出到文件夹”可保存带标签的 MP3）";
+                    AppLog.info("service", "任务 #" + task.id + " 已写入 MP3 USLT+SYLT 歌词标签");
                 } else {
                     task.embedResult = "MP3 内嵌失败：" + emb.optString("error", "");
+                    AppLog.warn("service", "任务 #" + task.id + " MP3 歌词标签写入失败: " + emb.optString("error", ""));
                 }
             } else {
                 task.embedResult = "MP3 内嵌歌词仅支持 MP3 文件（当前：" + task.displayName + "），已跳过。";
@@ -530,6 +544,7 @@ public class RecognizeService extends Service {
         task.state = TaskModel.STATE_DONE;
         task.progress = 100;
         task.error = "";
+        AppLog.info("service", "任务 #" + task.id + " 完成: " + task.displayName);
     }
 
     private void setProgress(TaskModel task, int progress, String message) {
@@ -543,11 +558,13 @@ public class RecognizeService extends Service {
     }
 
     private void fail(TaskModel task, String error) {
+        AppLog.error("service", "任务 #" + task.id + " 失败: " + task.displayName + "；" + error);
         synchronized (task.lock) {
             task.state = TaskModel.STATE_FAILED;
             task.error = error == null ? "未知错误" : error;
             task.message = "失败：" + task.error;
             task.progress = 0;
         }
+        AppLog.syncToDownload(this);
     }
 }

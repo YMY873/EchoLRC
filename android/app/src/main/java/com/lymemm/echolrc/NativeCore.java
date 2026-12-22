@@ -21,6 +21,9 @@ public final class NativeCore {
         // 触发静态初始化，加载本地库
     }
 
+    /** 将 libasrcore 的日志事件转发到 AppLog（写出到 Download/EchoLRC-Logs）。 */
+    public static native void setLogSink();
+
     /** 识别已标准化为 16kHz 单声道 16bit PCM 的 WAV；返回 JSON 字符串。 */
     public static native String transcribeWav(String wavPath, String modelPath, String language,
                                               int threads, boolean useGpu, int maxChars,

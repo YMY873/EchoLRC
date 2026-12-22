@@ -1,6 +1,8 @@
 // EchoLRC 桌面端入口（Qt6 Widgets）
 #include "mainwindow.h"
 
+#include "echolrc/log.hpp"
+
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFile>
@@ -23,6 +25,15 @@ int main(int argc, char **argv) {
     QFont font(QStringLiteral("Microsoft YaHei UI"));
     font.setPointSize(9);
     QApplication::setFont(font);
+
+    // 本地日志：优先桌面/EchoLRC-Logs/echolrc-YYYYMMDD.log；不可写时回退到程序目录或 TEMP 下 EchoLRC-Logs
+    // （显式设置 ECHOLRC_LOG_DIR 时只使用该目录）
+    if (echolrc::openDefaultLog("gui").empty()) {
+        std::fprintf(stderr, "EchoLRC: 日志初始化失败: %s\n", echolrc::Logger::instance().lastError().c_str());
+    } else {
+        echolrc::logInfo("gui", std::string("启动 EchoLRC ") + echolrc::kVersion + "；日志文件: " +
+                                    echolrc::Logger::instance().filePath());
+    }
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("EchoLRC — 离线音频转文字与歌词生成"));

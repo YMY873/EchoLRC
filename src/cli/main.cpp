@@ -1,5 +1,6 @@
-﻿// echolrc-cli：命令行版本 MVP（单文件/批量识别、LRC/SRT/VTT/TXT 导出、MP3 标签、模型管理）
+// echolrc-cli：命令行版本 MVP（单文件/批量识别、LRC/SRT/VTT/TXT 导出、MP3 标签、模型管理）
 #include "echolrc/echolrc.h"
+#include "echolrc/log.hpp"
 #include "task_queue.h"
 
 #include <algorithm>
@@ -39,7 +40,7 @@ void printUsage() {
         "  echolrc import <模型文件或目录> [--dir <models>]  导入本地模型（复制，不联网）\n"
         "  echolrc engines                            列出可用 ASR 引擎\n"
         "  echolrc config show | set <key>=<value>    查看/修改本地配置\n"
-        "  echolrc doctor                             显示环境信息（FFmpeg、核心库能力、线程数）\n"
+        "  echolrc doctor                             显示环境信息（FFmpeg、核心库能力、线程数、日志位置）\n"
         "  echolrc --version\n\n"
         "识别选项:\n"
         "  --model <path>          本地模型路径（whisper.cpp 用 ggml-*.bin）\n"
@@ -170,6 +171,8 @@ int cmdDoctor() {
               << "TagLib: " << (d.taglibEnabled ? std::string("已启用 ") + ECHOLRC_TAGLIB_VERSION : std::string("未启用")) << "\n"
               << "FFmpeg: " << (d.ffmpegPath.empty() ? "未找到（请安装并加入 PATH，或设置 --ffmpeg）" : d.ffmpegPath) << "\n"
               << "CPU 逻辑线程: " << d.cpuThreads << "\n";
+    std::cout << "日志目录: " << Logger::instance().directory() << "\n"
+              << "当前日志: " << Logger::instance().filePath() << "\n";
     std::string modelsDir = defaultModelsDir();
     std::cout << "模型目录: " << modelsDir << "\n";
     for (const auto &m : scanModels(modelsDir)) {
@@ -477,6 +480,14 @@ int runBatch(const std::string &folder, const Args &a, const Config &config) {
 
 int main(int argc, char **argv) {
     enableUtf8Console();
+    // 本地日志：优先桌面/EchoLRC-Logs/echolrc-YYYYMMDD.log；不可写时回退到程序目录或 TEMP 下 EchoLRC-Logs
+    // （显式设置 ECHOLRC_LOG_DIR 时只使用该目录）
+    Logger &logger = Logger::instance();
+    if (openDefaultLog("cli").empty()) {
+        std::cerr << "日志初始化失败: " << logger.lastError() << "\n";
+    } else {
+        if (argc > 1) logInfo("cli", std::string("命令: echolrc ") + argv[1]);
+    }
     if (argc < 2) {
         printUsage();
         return 2;
