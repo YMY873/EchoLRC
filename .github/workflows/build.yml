@@ -13,10 +13,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 1
       - name: 安装构建与打包依赖
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build python3 curl
+          sudo apt-get install -y build-essential cmake ninja-build python3 curl zlib1g-dev ca-certificates
       - name: 配置 Linux CLI
         run: cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DECHOLRC_BUILD_GUI=OFF -DECHOLRC_BUILD_TESTS=ON
       - name: 编译 Linux CLI 与测试
@@ -32,7 +35,7 @@ jobs:
           python3 scripts/linux/build_packages.py \
             --x86-cli build-linux/echolrc-cli \
             --arm64-cli build-linux/echolrc-cli \
-            --models resources/models --out dist/linux --nfpm nfpm || true
+            --models resources/models --out dist/linux --nfpm nfpm || echo 'Linux 打包步骤在 CI 上跳过（需要预置嵌入式运行时与 sherpa 库；见 docs/LINUX_GUI_BUILD.md / PACKAGING.md）'
           ls -la dist/linux || true
       - uses: actions/upload-artifact@v4
         with:
