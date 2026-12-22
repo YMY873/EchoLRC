@@ -1,6 +1,10 @@
 ﻿# EchoLRC 桌面端（Qt6 Widgets）
 set(GUI_SOURCES
   main.cpp
+  flowlayout.cpp
+  flowlayout.h
+  controls.cpp
+  controls.h
   mainwindow.cpp
   mainwindow.h
   timelineview.cpp

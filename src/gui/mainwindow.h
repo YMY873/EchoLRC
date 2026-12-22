@@ -9,6 +9,8 @@
 #include <memory>
 
 class QAction;
+class AppComboBox;
+class AppCheckBox;
 class QAudioOutput;
 class QCheckBox;
 class QComboBox;
@@ -62,9 +64,9 @@ private slots:
     void onDiagnostics();
     void onAbout();
     void onEngineChanged();
-    void onLanguageChanged(int index);
-    void onThemeChanged(int index);
     void onToggleLogging(bool enabled);
+    void onPanelToggle(int index, bool visible);
+    void resetLayout();
     void refreshModels();
 
 private:
@@ -90,6 +92,11 @@ private:
     void setUiLanguage(const QString &lang);
     void saveCurrentConfig();
     void rebuildUiForLanguage();
+    bool panelVisible(int index) const;
+    int visibleMask() const;
+    void syncPanelActions();
+    void saveLayoutState();
+    void restoreLayoutState();
 
     echolrc::TaskQueue queue_;
     echolrc::QueueSnapshot lastSnapshot_;
@@ -97,43 +104,54 @@ private:
     bool loadingEditor_ = false;
 
     QListWidget *taskList_ = nullptr;
-    QLabel *queueSummary_ = nullptr;
+    class ElidedLabel *queueSummary_ = nullptr;
     QLabel *emptyHint_ = nullptr;
-    QLabel *nowPlayingLabel_ = nullptr;
+    class ElidedLabel *nowPlayingLabel_ = nullptr;
     QPushButton *playButton_ = nullptr;
     QPushButton *startButton_ = nullptr;
     QPushButton *pauseButton_ = nullptr;
     QProgressBar *currentProgress_ = nullptr;
     QSlider *positionSlider_ = nullptr;
-    QComboBox *engineCombo_ = nullptr;
-    QComboBox *modelCombo_ = nullptr;
-    QComboBox *languageCombo_ = nullptr;
+    AppComboBox *engineCombo_ = nullptr;
+    AppComboBox *modelCombo_ = nullptr;
+    AppComboBox *languageCombo_ = nullptr;
     QLabel *engineHint_ = nullptr;
     QLabel *recommendLabel_ = nullptr;
     QSpinBox *threadsSpin_ = nullptr;
     QSpinBox *maxCharsSpin_ = nullptr;
     QDoubleSpinBox *offsetSpin_ = nullptr;
-    QComboBox *uiLangCombo_ = nullptr;
-    QComboBox *themeCombo_ = nullptr;
     QAction *logAction_ = nullptr;
+    QAction *panelActionQueue_ = nullptr;
+    QAction *panelActionSettings_ = nullptr;
+    QAction *panelActionTransport_ = nullptr;
+    QAction *panelActionTimeline_ = nullptr;
+    QAction *panelActionEditor_ = nullptr;
+    QAction *panelActionResetLayout_ = nullptr;
+    QWidget *leftCard_ = nullptr;
+    class QSplitter *right_ = nullptr;
+    QWidget *settingsBox_ = nullptr;
+    QWidget *settingsBody_ = nullptr;
+    QWidget *transport_ = nullptr;
+    QWidget *timelineCard_ = nullptr;
+    QWidget *editorCard_ = nullptr;
     QSplitter *mainSplit_ = nullptr;
     QString uiTheme_ = QStringLiteral("dark");
     bool pendingStartupTheme_ = false;
-    QCheckBox *fmtLrc_ = nullptr;
-    QCheckBox *fmtSrt_ = nullptr;
-    QCheckBox *fmtVtt_ = nullptr;
-    QCheckBox *fmtTxt_ = nullptr;
-    QCheckBox *embedCheck_ = nullptr;
-    QCheckBox *backupCheck_ = nullptr;
-    QCheckBox *denoiseCheck_ = nullptr;
-    QCheckBox *normalizeCheck_ = nullptr;
-    QCheckBox *gpuCheck_ = nullptr;
-    QCheckBox *translateCheck_ = nullptr;
+    AppCheckBox *fmtLrc_ = nullptr;
+    AppCheckBox *fmtSrt_ = nullptr;
+    AppCheckBox *fmtVtt_ = nullptr;
+    AppCheckBox *fmtTxt_ = nullptr;
+    AppCheckBox *embedCheck_ = nullptr;
+    AppCheckBox *backupCheck_ = nullptr;
+    AppCheckBox *denoiseCheck_ = nullptr;
+    AppCheckBox *normalizeCheck_ = nullptr;
+    AppCheckBox *gpuCheck_ = nullptr;
+    AppCheckBox *translateCheck_ = nullptr;
 
     TimelineView *timeline_ = nullptr;
     QTableWidget *segmentTable_ = nullptr;
-    QLabel *editorTitle_ = nullptr;
-    QLabel *editorMeta_ = nullptr;
+    class ElidedLabel *editorTitle_ = nullptr;
+    class ElidedLabel *editorMeta_ = nullptr;
     QLabel *detailLabel_ = nullptr;
 
     std::unique_ptr<QMediaPlayer> player_;

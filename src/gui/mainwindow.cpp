@@ -4,6 +4,8 @@
 #include "timelineview.h"
 #include "ui.h"
 #include "echolrc/log.hpp"
+#include "controls.h"
+#include "flowlayout.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -161,7 +163,7 @@ QString diagnosticsTextEn() {
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle(ui::tr("EchoLRC · 离线音频转文字与歌词生成"));
     setWindowIcon(makeAppIcon());
-    setMinimumSize(1180, 760);
+    setMinimumSize(860, 560);
     resize(1420, 880);
     setAcceptDrops(true);
     {
@@ -194,6 +196,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     }
     buildUi();
     buildMenu();
+    restoreLayoutState();
     applyConfigToUi();
     syncOptionsToQueue();
     queue_.setListener([this](const QueueSnapshot &snap) {
@@ -232,6 +235,24 @@ void MainWindow::buildMenu() {
     edit->addAction(ui::tr("时间轴整体 -0.5 秒"), this, [this]() { onShift(-0.5); });
     edit->addAction(ui::tr("时间轴整体 +0.5 秒"), this, [this]() { onShift(0.5); });
 
+    // 窗口(&W)：各面板可折叠/隐藏（显示/隐藏开关），并可恢复默认布局
+    QMenu *windowMenu = menuBar()->addMenu(ui::tr("窗口(&W)"));
+    auto addPanelAction = [&](const char *labelZh, int panelIndex) {
+        QAction *act = windowMenu->addAction(ui::tr(labelZh));
+        act->setCheckable(true);
+        act->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+%1").arg(panelIndex + 1)));
+        connect(act, &QAction::triggered, this, [this, panelIndex](bool checked) { onPanelToggle(panelIndex, checked); });
+        return act;
+    };
+    panelActionQueue_ = addPanelAction("任务队列", 0);
+    panelActionSettings_ = addPanelAction("识别参数", 1);
+    panelActionTransport_ = addPanelAction("播放器", 2);
+    panelActionTimeline_ = addPanelAction("时间轴可视化", 3);
+    panelActionEditor_ = addPanelAction("歌词与时间轴校对", 4);
+    windowMenu->addSeparator();
+    panelActionResetLayout_ = windowMenu->addAction(ui::tr("恢复默认布局"));
+    connect(panelActionResetLayout_, &QAction::triggered, this, &MainWindow::resetLayout);
+
     QMenu *settings = menuBar()->addMenu(ui::tr("设置(&S)"));
     QMenu *langMenu = settings->addMenu(ui::tr("界面语言"));
     QActionGroup *langGroup = new QActionGroup(this);
@@ -250,10 +271,9 @@ void MainWindow::buildMenu() {
         connect(a, &QAction::triggered, this, [this, d = pair.second]() { applyTheme(d); });
     }
     settings->addSeparator();
-    // 本地日志默认关闭；勾选后才会创建 EchoLRC-Logs 并写入诊断信息
     {
         const Config cfg = loadConfig(defaultConfigPath());
-        logAction_ = settings->addAction(ui::english() ? QStringLiteral("Write local logs (off by default)") : QStringLiteral("写入本地日志（默认关闭）"));
+        logAction_ = settings->addAction(ui::tr("写入本地日志（默认关闭）"));
         logAction_->setCheckable(true);
         logAction_->setChecked(cfg.logging);
         logAction_->setToolTip(ui::english() ? QStringLiteral("When enabled, writes daily diagnostic logs to the desktop EchoLRC-Logs folder. Off by default; the app stays completely local.")
@@ -264,7 +284,41 @@ void MainWindow::buildMenu() {
     QMenu *help = menuBar()->addMenu(ui::tr("帮助(&H)"));
     help->addAction(ui::tr("环境诊断…"), this, &MainWindow::onDiagnostics);
     help->addAction(ui::tr("关于 EchoLRC…"), this, &MainWindow::onAbout);
+    syncPanelActions();
 }
+
+namespace {
+
+QToolButton *makeHeaderButton(const QString &glyph, const QString &tooltip, const QString &objectName) {
+    auto *b = new QToolButton();
+    b->setObjectName(objectName);
+    b->setText(glyph);
+    b->setToolTip(tooltip);
+    b->setAutoRaise(true);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setFocusPolicy(Qt::TabFocus);
+    b->setFixedSize(24, 24);
+    return b;
+}
+
+QFrame *makeDivider() {
+    auto *d = new QFrame();
+    d->setObjectName("divider");
+    d->setFrameShape(QFrame::NoFrame);
+    d->setFixedHeight(1);
+    return d;
+}
+
+// 紧凑字段标签（表单左侧）
+QLabel *makeFieldLabel(const QString &text) {
+    auto *l = new QLabel(text);
+    l->setObjectName("fieldLabel");
+    l->setMinimumWidth(60);
+    l->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    return l;
+}
+
+}  // namespace
 
 void MainWindow::buildUi() {
     auto *central = new QWidget(this);
@@ -273,169 +327,119 @@ void MainWindow::buildUi() {
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    // ---------- 顶栏：与工作区同色（JetBrains New UI 风格），仅以底部细线分隔 ----------
-    auto *headerBar = new QFrame();
-    headerBar->setObjectName("headerBar");
-    headerBar->setFixedHeight(54);
-    auto *header = new QHBoxLayout(headerBar);
-    header->setContentsMargins(16, 0, 16, 0);
-    header->setSpacing(10);
-    auto *logo = new QLabel();
-    logo->setPixmap(makeAppIcon().pixmap(28, 28));
-    logo->setFixedSize(28, 28);
-    auto *title = new QLabel("EchoLRC");
-    title->setObjectName("brandTitle");
-    auto *sub = new QLabel(ui::tr("离线跨平台音频转文字 & 歌词生成 · 本地识别 · 不上传"));
-    sub->setObjectName("brandSub");
-    auto *titleBox = new QVBoxLayout();
-    titleBox->setSpacing(0);
-    titleBox->setContentsMargins(0, 0, 0, 0);
-    titleBox->addWidget(title);
-    titleBox->addWidget(sub);
-    header->addWidget(logo);
-    header->addLayout(titleBox);
-    header->addSpacing(8);
-    for (const char *pill : {"● 零联网", "LRC / SRT / VTT / TXT", "ID3v2 SYLT"}) {
-        auto *l = new QLabel(ui::tr(pill));
-        l->setObjectName("featurePill");
-        header->addWidget(l);
-    }
-    header->addStretch(1);
-
-    // 顶栏右侧：界面语言 + 外观主题（即时生效并写入配置）
-    auto *langLabel = new QLabel(ui::tr("界面语言"));
-    langLabel->setObjectName("muted");
-    uiLangCombo_ = new QComboBox();
-    uiLangCombo_->addItem(QStringLiteral("简体中文"), QStringLiteral("zh"));
-    uiLangCombo_->addItem(QStringLiteral("English"), QStringLiteral("en"));
-    uiLangCombo_->setToolTip(ui::tr("界面语言"));
-    uiLangCombo_->setFixedWidth(112);
-    uiLangCombo_->setCurrentIndex(ui::english() ? 1 : 0);
-    connect(uiLangCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &MainWindow::onLanguageChanged);
-    auto *themeLabel = new QLabel(ui::tr("外观主题"));
-    themeLabel->setObjectName("muted");
-    themeCombo_ = new QComboBox();
-    themeCombo_->addItem(ui::tr("深色"), QStringLiteral("dark"));
-    themeCombo_->addItem(ui::tr("浅色"), QStringLiteral("light"));
-    themeCombo_->addItem(ui::tr("跟随系统"), QStringLiteral("auto"));
-    themeCombo_->setToolTip(ui::tr("外观主题"));
-    themeCombo_->setFixedWidth(110);
-    {
-        const QString cur = uiTheme_;
-        const int ti = themeCombo_->findData(cur);
-        themeCombo_->setCurrentIndex(ti >= 0 ? ti : 0);
-    }
-    connect(themeCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &MainWindow::onThemeChanged);
-    header->addWidget(langLabel);
-    header->addWidget(uiLangCombo_);
-    header->addSpacing(4);
-    header->addWidget(themeLabel);
-    header->addWidget(themeCombo_);
-    root->addWidget(headerBar);
-
-    // ---------- 主工作区 ----------
+    // 说明：不再绘制品牌大顶栏——工程软件只需菜单栏 + 工作区。语言/外观/日志都在「设置」菜单中。
     auto *body = new QWidget();
     auto *bodyLay = new QVBoxLayout(body);
-    bodyLay->setContentsMargins(12, 10, 12, 8);
+    bodyLay->setContentsMargins(10, 8, 10, 6);
     bodyLay->setSpacing(0);
+
+    // ---------- 主水平分割：任务队列 | 右侧面板组 ----------
     auto *mainSplit = new QSplitter(Qt::Horizontal);
     mainSplit_ = mainSplit;
     mainSplit->setHandleWidth(8);
-    mainSplit->setChildrenCollapsible(false);
+    mainSplit->setChildrenCollapsible(true);
+    mainSplit->setObjectName("mainSplit");
 
-    // ---------- 左侧任务栏（工具窗口样式） ----------
+    // ---------- 左侧：任务队列（工具窗口样式） ----------
     auto *leftCard = new QFrame();
     leftCard->setObjectName("card");
+    leftCard->setMinimumWidth(250);
+    leftCard->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     auto *leftLay = new QVBoxLayout(leftCard);
     leftLay->setContentsMargins(0, 0, 0, 0);
     leftLay->setSpacing(0);
 
     auto *queueHeader = new QFrame();
-    queueHeader->setObjectName("toolHeader");
+    queueHeader->setObjectName("panelHeader");
     auto *queueHeaderLay = new QHBoxLayout(queueHeader);
-    queueHeaderLay->setContentsMargins(14, 10, 14, 10);
-    queueHeaderLay->setSpacing(8);
+    queueHeaderLay->setContentsMargins(12, 8, 8, 6);
+    queueHeaderLay->setSpacing(6);
     auto *queueTitle = new QLabel(ui::tr("任务队列"));
     queueTitle->setObjectName("sectionTitle");
-    queueSummary_ = new QLabel(ui::tr("0 个任务"));
+    queueSummary_ = new ElidedLabel(ui::tr("0 个任务"));
+    queueSummary_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     queueSummary_->setObjectName("muted");
     queueHeaderLay->addWidget(queueTitle);
-    queueHeaderLay->addStretch(1);
-    queueHeaderLay->addWidget(queueSummary_);
+    queueHeaderLay->addWidget(queueSummary_, 1);
+    auto *queueFoldBtn = makeHeaderButton(QStringLiteral("▾"), ui::tr("隐藏任务队列"), QStringLiteral("headerButton"));
+    connect(queueFoldBtn, &QToolButton::clicked, this, [this]() { onPanelToggle(0, false); });
+    queueHeaderLay->addWidget(queueFoldBtn);
     leftLay->addWidget(queueHeader);
 
-    // 工具条：主动作（蓝底）与次动作分组
+    // 工具条：自适应流式布局（宽度不足时折行，不再互相挤压）
     auto *toolRow = new QHBoxLayout();
-    toolRow->setContentsMargins(12, 12, 12, 6);
-    toolRow->setSpacing(8);
+    toolRow->setContentsMargins(10, 6, 10, 6);
+    toolRow->setSpacing(6);
     auto *addFilesBtn = new QPushButton(ui::tr("＋ 音频文件"));
-    addFilesBtn->setObjectName("primaryButton");
+    addFilesBtn->setObjectName("primaryCompact");
     auto *addFolderBtn = new QPushButton(ui::tr("▤ 文件夹"));
+    addFolderBtn->setObjectName("toolButton");
+    auto *importBtnTop = new QPushButton(ui::tr("导入模型…"));
+    importBtnTop->setObjectName("toolButton");
     addFilesBtn->setToolTip(ui::tr("添加 MP3 / WAV / FLAC / M4A 文件，也可以直接拖入窗口"));
     addFolderBtn->setToolTip(ui::tr("递归添加文件夹内所有支持的音频"));
     connect(addFilesBtn, &QPushButton::clicked, this, &MainWindow::onAddFiles);
     connect(addFolderBtn, &QPushButton::clicked, this, &MainWindow::onAddFolder);
+    connect(importBtnTop, &QPushButton::clicked, this, &MainWindow::onImportModel);
     toolRow->addWidget(addFilesBtn);
     toolRow->addWidget(addFolderBtn);
+    toolRow->addWidget(importBtnTop);
     toolRow->addStretch(1);
     leftLay->addLayout(toolRow);
 
     taskList_ = new QListWidget();
     taskList_->setSelectionMode(QAbstractItemView::SingleSelection);
-    taskList_->setMinimumWidth(300);
+    taskList_->setMinimumWidth(220);
     taskList_->setToolTip(ui::tr("选中任务后可在右侧校对歌词时间轴与文本"));
     taskList_->setFrameShape(QFrame::NoFrame);
+    taskList_->setFont(QApplication::font());
     connect(taskList_, &QListWidget::itemSelectionChanged, this, [this]() {
         uint64_t id = selectedTaskId();
         if (id) loadTaskIntoEditor(id);
     });
     {
         auto *listWrap = new QVBoxLayout();
-        listWrap->setContentsMargins(10, 2, 10, 10);
+        listWrap->setContentsMargins(8, 0, 8, 8);
         listWrap->addWidget(taskList_, 1);
         leftLay->addLayout(listWrap, 1);
     }
 
-    // 底部停靠区：进度 + 队列控制（主按钮与次要动作分组，不再挤成一排）
     auto *footer = new QFrame();
-    footer->setObjectName("toolFooter");
+    footer->setObjectName("queueFooter");
     auto *footLay = new QVBoxLayout(footer);
-    footLay->setContentsMargins(12, 10, 12, 12);
-    footLay->setSpacing(9);
+    footLay->setContentsMargins(10, 2, 10, 10);
+    footLay->setSpacing(8);
     auto *progressRow = new QHBoxLayout();
-    progressRow->setSpacing(10);
+    progressRow->setSpacing(8);
     currentProgress_ = new QProgressBar();
     currentProgress_->setRange(0, 100);
     currentProgress_->setValue(0);
     currentProgress_->setFormat("%p%");
     currentProgress_->setTextVisible(true);
-    auto *progressLabel = new QLabel(ui::tr("当前进度"));
-    progressLabel->setObjectName("muted");
     progressRow->addWidget(currentProgress_, 1);
-    progressRow->addWidget(progressLabel);
     footLay->addLayout(progressRow);
 
-    auto *ctrlRow = new QHBoxLayout();
-    ctrlRow->setSpacing(8);
+    auto *ctrlOuter = new QWidget();
+    auto *ctrlRow = new FlowLayout(ctrlOuter, 6, 6);
     startButton_ = new QPushButton(ui::tr("▶ 开始识别"));
-    startButton_->setObjectName("primaryButton");
+    startButton_->setObjectName("primaryCompact");
     startButton_->setToolTip(ui::tr("开始处理队列。首次识别前请确认已选择本地模型"));
     pauseButton_ = new QPushButton(ui::tr("暂停"));
+    pauseButton_->setObjectName("toolButton");
     pauseButton_->setToolTip(ui::tr("暂停后不再领取新任务；再次点击继续"));
     auto *clearBtn = new QPushButton(ui::tr("清空"));
-    clearBtn->setObjectName("ghostButton");
+    clearBtn->setObjectName("toolButton");
     auto *removeBtn = new QPushButton(ui::tr("移除"));
-    removeBtn->setObjectName("ghostButton");
+    removeBtn->setObjectName("toolButton");
     connect(startButton_, &QPushButton::clicked, this, &MainWindow::onStart);
     connect(pauseButton_, &QPushButton::clicked, this, &MainWindow::onPauseResume);
     connect(clearBtn, &QPushButton::clicked, this, &MainWindow::onClear);
     connect(removeBtn, &QPushButton::clicked, this, &MainWindow::onRemoveTask);
     ctrlRow->addWidget(startButton_);
     ctrlRow->addWidget(pauseButton_);
-    ctrlRow->addStretch(1);
     ctrlRow->addWidget(removeBtn);
     ctrlRow->addWidget(clearBtn);
-    footLay->addLayout(ctrlRow);
+    footLay->addWidget(ctrlOuter);
 
     auto *tip = new QLabel(ui::tr("歌词为 AI 初稿，建议人工校对后再发布。原文件写入歌词前会自动备份（*.bak）。"));
     tip->setWordWrap(true);
@@ -443,65 +447,85 @@ void MainWindow::buildUi() {
     footLay->addWidget(tip);
     leftLay->addWidget(footer);
 
-    // ---------- 右侧：参数 + 播放器 + 时间轴 + 歌词表 ----------
-    auto *right = new QWidget();
-    auto *rightLay = new QVBoxLayout(right);
-    rightLay->setContentsMargins(0, 0, 0, 0);
-    rightLay->setSpacing(10);
+    // ---------- 右侧：垂直分割的四个面板（识别参数 / 播放器 / 时间轴 / 歌词校对） ----------
+    auto *right = new QSplitter(Qt::Vertical);
+    right_ = right;
+    right->setObjectName("rightSplit");
+    right->setHandleWidth(8);
+    right->setChildrenCollapsible(true);
+    right->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-    // 识别参数卡片
+    auto makePanelHeader = [this](const QString &title, const QString &hint, int panelIndex, QLabel **titleOut, QLabel **hintOut) {
+        auto *hdr = new QFrame();
+        hdr->setObjectName("panelHeader");
+        auto *hl = new QHBoxLayout(hdr);
+        hl->setContentsMargins(12, 8, 8, 6);
+        hl->setSpacing(8);
+        auto *chev = makeHeaderButton(QStringLiteral("▾"), ui::tr("折叠/隐藏此面板（可在「窗口」菜单重新显示）"), QStringLiteral("headerButton"));
+        connect(chev, &QToolButton::clicked, this, [this, panelIndex]() { onPanelToggle(panelIndex, !panelVisible(panelIndex)); });
+        auto *t = new QLabel(title);
+        t->setObjectName("sectionTitle");
+        auto *h = new QLabel(hint);
+        h->setObjectName("muted");
+        h->setWordWrap(true);
+        h->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        hl->addWidget(chev);
+        hl->addWidget(t);
+        hl->addWidget(h, 1);
+        if (titleOut) *titleOut = t;
+        if (hintOut) *hintOut = h;
+        return hdr;
+    };
+
+    // ----- 1) 识别参数面板 -----
     auto *settingsBox = new QFrame();
     settingsBox->setObjectName("card");
+    settingsBox->setMinimumHeight(64);
     auto *settingsLay = new QVBoxLayout(settingsBox);
-    settingsLay->setContentsMargins(16, 12, 16, 14);
-    settingsLay->setSpacing(10);
-    auto *settingsHeader = new QHBoxLayout();
-    auto *settingsTitle = new QLabel(ui::tr("识别参数"));
-    settingsTitle->setObjectName("sectionTitle");
-    auto *importBtn = new QPushButton(ui::tr("导入模型…"));
-    connect(importBtn, &QPushButton::clicked, this, &MainWindow::onImportModel);
-    settingsHeader->addWidget(settingsTitle);
-    settingsHeader->addStretch(1);
-    settingsHeader->addWidget(importBtn);
-    settingsLay->addLayout(settingsHeader);
+    settingsLay->setContentsMargins(0, 0, 0, 0);
+    settingsLay->setSpacing(0);
+    settingsLay->addWidget(makePanelHeader(ui::tr("识别参数"), QString(), 1, nullptr, nullptr));
+    auto *settingsBody = new QWidget();
+    auto *settingsBodyLay = new QVBoxLayout(settingsBody);
+    settingsBodyLay->setContentsMargins(12, 0, 12, 12);
+    settingsBodyLay->setSpacing(8);
 
-    auto makeFieldLabel = [](const QString &text) {
-        auto *l = new QLabel(text);
-        l->setObjectName("fieldLabel");
-        return l;
+    auto makeCombo = [](AppComboBox *&combo) {
+        combo = new AppComboBox();
     };
-    auto *grid = new QGridLayout();
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(10);
-    grid->setVerticalSpacing(8);
-    grid->setColumnMinimumWidth(0, 70);
-    grid->setColumnMinimumWidth(2, 70);
-    grid->setColumnStretch(1, 1);
-    grid->setColumnStretch(3, 1);
-
-    engineCombo_ = new QComboBox();
+    engineCombo_ = new AppComboBox();
     for (const auto &e : listEngines()) {
         QString name = QString::fromStdString(e.name);
         if (ui::english()) {
             if (e.id == "whisper.cpp") name = QStringLiteral("whisper.cpp (general)");
             else if (e.id == "sherpa-onnx") name = QStringLiteral("sherpa-onnx (built-in · Chinese-optimised)");
-            else if (e.id == "faster-whisper") name = QStringLiteral("faster-whisper / WhisperX (desktop, built-in runtime adapter)");
+            else if (e.id == "faster-whisper") name = QStringLiteral("faster-whisper / WhisperX (desktop, built-in runtime)");
         }
         engineCombo_->addItem(name, QString::fromStdString(e.id));
     }
     engineCombo_->setToolTip(ui::tr("由你手动选择推理引擎，程序不会自动切换或联网下载"));
     connect(engineCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &MainWindow::onEngineChanged);
-    modelCombo_ = new QComboBox();
+    modelCombo_ = new AppComboBox();
+    modelCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     modelCombo_->setToolTip(ui::tr("模型来自本地模型目录；可点击右侧按钮导入任意本地模型"));
-    languageCombo_ = new QComboBox();
-    languageCombo_->setEditable(true);
+    languageCombo_ = new AppComboBox();
     languageCombo_->addItems({"auto", "zh", "en", "yue", "ja", "ko", "fr", "de", "es", "ru"});
+    languageCombo_->styleEditable();
     languageCombo_->setToolTip(ui::tr("auto 为自动检测；也可手动输入 onnx 语言代码"));
     threadsSpin_ = new QSpinBox();
     threadsSpin_->setRange(0, 128);
     threadsSpin_->setSpecialValueText(ui::tr("自动"));
     threadsSpin_->setToolTip(ui::tr("0 = 自动使用全部 CPU 逻辑线程"));
+    threadsSpin_->setMinimumHeight(30);
 
+    auto *grid = new QGridLayout();
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(8);
+    grid->setVerticalSpacing(8);
+    grid->setColumnMinimumWidth(0, 60);
+    grid->setColumnMinimumWidth(2, 60);
+    grid->setColumnStretch(1, 3);
+    grid->setColumnStretch(3, 2);
     grid->addWidget(makeFieldLabel(ui::tr("推理引擎")), 0, 0);
     grid->addWidget(engineCombo_, 0, 1);
     grid->addWidget(makeFieldLabel(ui::tr("本地模型")), 0, 2);
@@ -510,168 +534,181 @@ void MainWindow::buildUi() {
     grid->addWidget(languageCombo_, 1, 1);
     grid->addWidget(makeFieldLabel(ui::tr("CPU 线程")), 1, 2);
     grid->addWidget(threadsSpin_, 1, 3);
-
     engineHint_ = new QLabel();
     engineHint_->setObjectName("muted");
     engineHint_->setWordWrap(true);
     grid->addWidget(engineHint_, 2, 0, 1, 4);
-
     auto *recRow = new QHBoxLayout();
     recRow->setSpacing(8);
     auto *recTag = new QLabel(ui::tr("设备建议"));
     recTag->setObjectName("recommendPill");
+    recTag->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     recommendLabel_ = new QLabel();
     recommendLabel_->setObjectName("muted");
     recommendLabel_->setWordWrap(true);
+    recommendLabel_->setMinimumWidth(60);
     recRow->addWidget(recTag);
     recRow->addWidget(recommendLabel_, 1);
     grid->addLayout(recRow, 3, 0, 1, 4);
-    settingsLay->addLayout(grid);
+    settingsBodyLay->addLayout(grid);
 
-    auto *divider = new QFrame();
-    divider->setObjectName("divider");
-    settingsLay->addWidget(divider);
-
-    // 导出格式 / 高级选项分两行排布
-    auto *fmtRow = new QHBoxLayout();
-    fmtRow->setSpacing(14);
+    // 导出格式行（流式布局：窄窗口自动折行，不裁切）
+    auto *fmtFlowHost = new QWidget();
+    fmtFlowHost->setObjectName("thinToolbar");
+    auto *fmtRow = new FlowLayout(fmtFlowHost, 12, 6);
     auto *fmtLabel = new QLabel(ui::tr("导出格式"));
     fmtLabel->setObjectName("fieldLabel");
-    fmtLrc_ = new QCheckBox("LRC");
-    fmtSrt_ = new QCheckBox("SRT");
-    fmtVtt_ = new QCheckBox("VTT");
-    fmtTxt_ = new QCheckBox("TXT");
-    auto *checkEmbedRow = new QHBoxLayout();
-    checkEmbedRow->setSpacing(0);
-    embedCheck_ = new QCheckBox(ui::tr("MP3 内嵌歌词（USLT+SYLT）"));
-    embedCheck_->setToolTip(ui::tr("把同步歌词写入 MP3 的 ID3v2 标签；写入前自动备份原文件"));
+    fmtLabel->setMinimumWidth(60);
+    fmtLrc_ = new AppCheckBox("LRC");
+    fmtSrt_ = new AppCheckBox("SRT");
+    fmtVtt_ = new AppCheckBox("VTT");
+    fmtTxt_ = new AppCheckBox("TXT");
     fmtRow->addWidget(fmtLabel);
     fmtRow->addWidget(fmtLrc_);
     fmtRow->addWidget(fmtSrt_);
     fmtRow->addWidget(fmtVtt_);
     fmtRow->addWidget(fmtTxt_);
-    fmtRow->addSpacing(18);
+    embedCheck_ = new AppCheckBox(ui::tr("MP3 内嵌歌词（USLT+SYLT）"));
+    embedCheck_->setToolTip(ui::tr("把同步歌词写入 MP3 的 ID3v2 标签；写入前自动备份原文件"));
     fmtRow->addWidget(embedCheck_);
-    fmtRow->addStretch(1);
-    settingsLay->addLayout(fmtRow);
+    settingsBodyLay->addWidget(fmtFlowHost);
 
-    auto *advRow = new QHBoxLayout();
-    advRow->setSpacing(16);
-    backupCheck_ = new QCheckBox(ui::tr("写入前备份"));
+    auto *advFlowHost = new QWidget();
+    advFlowHost->setObjectName("thinToolbar");
+    auto *advRow = new FlowLayout(advFlowHost, 14, 6);
+    backupCheck_ = new AppCheckBox(ui::tr("写入前备份"));
     backupCheck_->setChecked(true);
-    denoiseCheck_ = new QCheckBox(ui::tr("降噪"));
+    denoiseCheck_ = new AppCheckBox(ui::tr("降噪"));
     denoiseCheck_->setToolTip(ui::tr("FFmpeg afftdn 降噪，适合噪声环境录音"));
-    normalizeCheck_ = new QCheckBox(ui::tr("响度归一化"));
+    normalizeCheck_ = new AppCheckBox(ui::tr("响度归一化"));
     normalizeCheck_->setToolTip(ui::tr("FFmpeg loudnorm 归一化响度"));
-    gpuCheck_ = new QCheckBox(ui::tr("GPU 加速"));
+    gpuCheck_ = new AppCheckBox(ui::tr("GPU 加速"));
     gpuCheck_->setToolTip(ui::tr("仅在使用支持 GPU 的 whisper.cpp 构建时生效；Android 请勿开启"));
-    translateCheck_ = new QCheckBox(ui::tr("翻译为英文"));
-    for (QCheckBox *c : {fmtLrc_, fmtSrt_, fmtVtt_, fmtTxt_})
-        connect(c, &QCheckBox::toggled, this, &MainWindow::syncOptionsToQueue);
-    for (QCheckBox *c : {embedCheck_, backupCheck_, denoiseCheck_, normalizeCheck_, gpuCheck_, translateCheck_})
+    translateCheck_ = new AppCheckBox(ui::tr("翻译为英文"));
+    for (QCheckBox *c : {fmtLrc_, fmtSrt_, fmtVtt_, fmtTxt_, embedCheck_, backupCheck_, denoiseCheck_, normalizeCheck_, gpuCheck_, translateCheck_})
         connect(c, &QCheckBox::toggled, this, &MainWindow::syncOptionsToQueue);
     advRow->addWidget(backupCheck_);
     advRow->addWidget(denoiseCheck_);
     advRow->addWidget(normalizeCheck_);
     advRow->addWidget(gpuCheck_);
     advRow->addWidget(translateCheck_);
-    advRow->addStretch(1);
-    settingsLay->addLayout(advRow);
-    rightLay->addWidget(settingsBox);
+    settingsBodyLay->addWidget(advFlowHost);
+    settingsLay->addWidget(settingsBody, 1);
+    settingsBody_ = settingsBody;
+    right->addWidget(settingsBox);
 
-    // 播放器条
+    // ----- 2) 播放器条 -----
     auto *transport = new QFrame();
     transport->setObjectName("playerCard");
+    transport->setMinimumHeight(52);
     auto *trLay = new QHBoxLayout(transport);
-    trLay->setContentsMargins(14, 9, 14, 9);
-    trLay->setSpacing(12);
+    trLay->setContentsMargins(12, 8, 12, 8);
+    trLay->setSpacing(10);
     playButton_ = new QPushButton(QStringLiteral("▶"));
     playButton_->setObjectName("playButton");
     playButton_->setToolTip(ui::tr("试听所选任务的音频（本地播放）"));
     connect(playButton_, &QPushButton::clicked, this, &MainWindow::onPlayPause);
-    nowPlayingLabel_ = new QLabel(ui::tr("未加载音频"));
-    nowPlayingLabel_->setMinimumWidth(200);
+    nowPlayingLabel_ = new ElidedLabel(ui::tr("未加载音频"));
+    nowPlayingLabel_->setObjectName("nowPlaying");
+    nowPlayingLabel_->setMinimumWidth(70);
+    nowPlayingLabel_->setMaximumWidth(240);
+    nowPlayingLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     nowPlayingLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     positionSlider_ = new QSlider(Qt::Horizontal);
     positionSlider_->setRange(0, 1000);
+    positionSlider_->setMinimumWidth(90);
     positionSlider_->setToolTip(ui::tr("拖动可跳转试听位置"));
     connect(positionSlider_, &QSlider::sliderReleased, this, [this]() {
         if (player_->duration() > 0) player_->setPosition(static_cast<qint64>(positionSlider_->value()) * player_->duration() / 1000);
     });
     auto *clockLabel = new QLabel(QStringLiteral("00:00 / 00:00"));
     clockLabel->setObjectName("clockLabel");
-    clockLabel->setMinimumWidth(108);
+    clockLabel->setMinimumWidth(96);
+    clockLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     trLay->addWidget(playButton_);
-    trLay->addWidget(nowPlayingLabel_);
-    trLay->addWidget(positionSlider_, 1);
+    trLay->addWidget(nowPlayingLabel_, 1);
+    trLay->addWidget(positionSlider_, 2);
     trLay->addWidget(clockLabel);
-    rightLay->addWidget(transport);
+    right->addWidget(transport);
 
-    // 时间轴卡片
+    // ----- 3) 时间轴 -----
     auto *timelineCard = new QFrame();
     timelineCard->setObjectName("card");
+    timelineCard->setMinimumHeight(80);
     auto *tlLay = new QVBoxLayout(timelineCard);
-    tlLay->setContentsMargins(14, 10, 14, 12);
-    tlLay->setSpacing(6);
-    auto *timelineHeader = new QHBoxLayout();
-    timelineHeader->setSpacing(10);
-    auto *tlTitle = new QLabel(ui::tr("时间轴可视化"));
-    tlTitle->setObjectName("sectionTitle");
-    auto *tlHint = new QLabel(ui::tr("拖动播放器定位试听 · 点击字幕块选中微调"));
-    tlHint->setObjectName("muted");
-    timelineHeader->addWidget(tlTitle);
-    timelineHeader->addWidget(tlHint);
-    timelineHeader->addStretch(1);
-    tlLay->addLayout(timelineHeader);
+    tlLay->setContentsMargins(0, 0, 0, 0);
+    tlLay->setSpacing(0);
+    tlLay->addWidget(makePanelHeader(ui::tr("时间轴可视化"), ui::tr("拖动播放器定位试听 · 点击字幕块选中微调"), 2, nullptr, nullptr));
     timeline_ = new TimelineView();
     timeline_->setDuration(0);
+    timeline_->setMinimumHeight(84);
+    timeline_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     connect(timeline_, &TimelineView::segmentClicked, this, &MainWindow::onTimelineClicked);
-    tlLay->addWidget(timeline_);
-    rightLay->addWidget(timelineCard);
+    tlLay->addWidget(timeline_, 1);
+    right->addWidget(timelineCard);
 
-    // 歌词校对卡片
+    // ----- 4) 歌词校对 -----
     auto *editorCard = new QFrame();
     editorCard->setObjectName("card");
+    editorCard->setMinimumHeight(120);
     auto *editorLay = new QVBoxLayout(editorCard);
     editorLay->setContentsMargins(0, 0, 0, 0);
     editorLay->setSpacing(0);
-    auto *editorBar = new QHBoxLayout();
-    editorBar->setContentsMargins(14, 10, 14, 8);
-    editorBar->setSpacing(8);
-    editorTitle_ = new QLabel(ui::tr("歌词与时间轴校对"));
-    editorTitle_->setObjectName("editorTitle");
-    editorMeta_ = new QLabel(ui::tr("添加音频并识别后在此校对"));
-    editorMeta_->setObjectName("muted");
-    editorBar->addWidget(editorTitle_);
-    editorBar->addWidget(editorMeta_);
-    editorBar->addStretch(1);
+    {
+        auto *hdr = new QFrame();
+        hdr->setObjectName("panelHeader");
+        auto *hl = new QHBoxLayout(hdr);
+        hl->setContentsMargins(12, 8, 8, 6);
+        hl->setSpacing(8);
+        auto *chev = makeHeaderButton(QStringLiteral("▾"), ui::tr("折叠/隐藏此面板（可在「窗口」菜单重新显示）"), QStringLiteral("headerButton"));
+        connect(chev, &QToolButton::clicked, this, [this]() { onPanelToggle(4, !panelVisible(4)); });
+        editorTitle_ = new ElidedLabel(ui::tr("歌词与时间轴校对"));
+    editorTitle_->setMinimumWidth(60);
+        editorTitle_->setObjectName("sectionTitle");
+        editorMeta_ = new ElidedLabel(ui::tr("添加音频并识别后在此校对"));
+        editorMeta_->setObjectName("editorMetaLabel");
+        editorMeta_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        editorMeta_->setMinimumWidth(40);
+        hl->addWidget(chev);
+        hl->addWidget(editorTitle_);
+        hl->addWidget(editorMeta_, 1);
+        editorLay->addWidget(hdr);
+    }
+    auto *editorTools = new QWidget();
+    editorTools->setObjectName("editorToolbar");
+    auto *editorBar = new FlowLayout(editorTools, 6, 6);
+    editorBar->setContentsMargins(12, 0, 12, 8);
     auto *shiftLabel = new QLabel(ui::tr("整体偏移(秒)"));
-    shiftLabel->setObjectName("muted");
+    shiftLabel->setObjectName("fieldLabel");
     offsetSpin_ = new QDoubleSpinBox();
     offsetSpin_->setRange(-3600.0, 3600.0);
     offsetSpin_->setSingleStep(0.1);
     offsetSpin_->setDecimals(2);
-    offsetSpin_->setFixedWidth(88);
+    offsetSpin_->setFixedWidth(84);
+    offsetSpin_->setMinimumHeight(28);
     offsetSpin_->setToolTip(ui::tr("把全部句子的时间轴同时平移；用于校正整体时间漂移"));
     auto *shiftBtn = new QPushButton(ui::tr("应用偏移"));
+    shiftBtn->setObjectName("smallButton");
     connect(shiftBtn, &QPushButton::clicked, this, [this]() { onShift(offsetSpin_->value()); });
     auto *mergeBtn = new QPushButton(ui::tr("合并下一句"));
+    mergeBtn->setObjectName("smallButton");
     mergeBtn->setToolTip(ui::tr("把选中句与下一句合并（Ctrl+M）"));
     auto *splitBtn = new QPushButton(ui::tr("拆分"));
+    splitBtn->setObjectName("smallButton");
     splitBtn->setToolTip(ui::tr("按时间轴选中句的中点拆分为两句（Ctrl+K）"));
     connect(mergeBtn, &QPushButton::clicked, this, &MainWindow::onMerge);
     connect(splitBtn, &QPushButton::clicked, this, &MainWindow::onSplit);
     auto *reexportBtn = new QPushButton(ui::tr("重新导出"));
+    reexportBtn->setObjectName("smallButton");
     reexportBtn->setToolTip(ui::tr("按修改后的歌词重新写出当前任务的所有格式"));
     connect(reexportBtn, &QPushButton::clicked, this, &MainWindow::onExportFile);
     editorBar->addWidget(shiftLabel);
     editorBar->addWidget(offsetSpin_);
     editorBar->addWidget(shiftBtn);
-    editorBar->addSpacing(8);
     editorBar->addWidget(mergeBtn);
     editorBar->addWidget(splitBtn);
     editorBar->addWidget(reexportBtn);
-    editorLay->addLayout(editorBar);
+    editorLay->addWidget(editorTools);
 
     segmentTable_ = new QTableWidget(0, 4);
     segmentTable_->setHorizontalHeaderLabels({ui::tr("开始"), ui::tr("结束"), ui::tr("时长"), ui::tr("歌词文本")});
@@ -682,11 +719,13 @@ void MainWindow::buildUi() {
     segmentTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     segmentTable_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
     segmentTable_->horizontalHeader()->setHighlightSections(false);
+    segmentTable_->horizontalHeader()->setMinimumSectionSize(48);
     segmentTable_->setShowGrid(false);
     segmentTable_->setAlternatingRowColors(true);
     segmentTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
     segmentTable_->setSelectionMode(QAbstractItemView::SingleSelection);
     segmentTable_->setFrameShape(QFrame::NoFrame);
+    segmentTable_->setMinimumHeight(72);
     segmentTable_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
     segmentTable_->setToolTip(ui::tr("双击时间或歌词文本即可修改；提交后自动按规范整理（去重叠/修正顺序）"));
     connect(segmentTable_, &QTableWidget::cellChanged, this, &MainWindow::onSegmentCellChanged);
@@ -694,35 +733,140 @@ void MainWindow::buildUi() {
     {
         auto *tableWrap = new QVBoxLayout();
         tableWrap->setContentsMargins(10, 0, 10, 8);
+        tableWrap->setSpacing(4);
         tableWrap->addWidget(segmentTable_, 1);
-        auto *detailRow = new QHBoxLayout();
-        detailRow->setContentsMargins(4, 2, 4, 4);
         detailLabel_ = new QLabel(ui::tr("暂无结果"));
         detailLabel_->setObjectName("muted");
         detailLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         detailLabel_->setWordWrap(true);
-        detailRow->addWidget(detailLabel_, 1);
-        tableWrap->addLayout(detailRow);
+        tableWrap->addWidget(detailLabel_);
         editorLay->addLayout(tableWrap, 1);
     }
-    rightLay->addWidget(editorCard, 1);
+    right->addWidget(editorCard);
+
+    right->setStretchFactor(0, 0);
+    right->setStretchFactor(1, 0);
+    right->setStretchFactor(2, 0);
+    right->setStretchFactor(3, 1);
+    settingsBox_ = settingsBox;
+    transport_ = transport;
+    timelineCard_ = timelineCard;
+    editorCard_ = editorCard;
+    leftCard_ = leftCard;
+    right->setSizes({260, 54, 190, 420});
 
     mainSplit->addWidget(leftCard);
     mainSplit->addWidget(right);
     mainSplit->setStretchFactor(0, 0);
     mainSplit->setStretchFactor(1, 1);
-    mainSplit->setSizes({360, 1020});
+    mainSplit->setSizes({340, 1060});
     bodyLay->addWidget(mainSplit, 1);
     root->addWidget(body, 1);
 
     setCentralWidget(central);
 
-    // 底部状态信息
     auto *offline = new QLabel(ui::tr("离线 · 无网络请求"));
     offline->setObjectName("statusText");
     statusBar()->setSizeGripEnabled(false);
     statusBar()->addPermanentWidget(offline);
 }
+
+bool MainWindow::panelVisible(int index) const {
+    switch (index) {
+        case 0: return leftCard_ && !leftCard_->isHidden();
+        case 1: return settingsBox_ && !settingsBox_->isHidden();
+        case 2: return transport_ && !transport_->isHidden();
+        case 3: return timelineCard_ && !timelineCard_->isHidden();
+        case 4: return editorCard_ && !editorCard_->isHidden();
+    }
+    return true;
+}
+
+void MainWindow::onPanelToggle(int index, bool visible) {
+    QWidget *w = nullptr;
+    switch (index) {
+        case 0: w = leftCard_; break;
+        case 1: w = settingsBox_; break;
+        case 2: w = transport_; break;
+        case 3: w = timelineCard_; break;
+        case 4: w = editorCard_; break;
+    }
+    if (!w) return;
+    w->setHidden(!visible);
+    syncPanelActions();
+    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+    settings.setValue(QStringLiteral("ui/panelVisible"), visibleMask());
+    settings.sync();
+}
+
+int MainWindow::visibleMask() const {
+    // 面板显隐：显示时记录在 QSettings，用于下次启动/语言切换后恢复。
+    int mask = 0;
+    for (int i = 0; i < 5; ++i) if (panelVisible(i)) mask |= (1 << i);
+    return mask;
+}
+
+void MainWindow::syncPanelActions() {
+    QAction *acts[5] = {panelActionQueue_, panelActionSettings_, panelActionTransport_, panelActionTimeline_, panelActionEditor_};
+    for (int i = 0; i < 5; ++i) {
+        if (acts[i]) {
+            const QSignalBlocker b(acts[i]);
+            acts[i]->setChecked(panelVisible(i));
+        }
+    }
+    if (panelActionResetLayout_) {
+        // 「恢复默认布局」始终可点
+    }
+}
+
+void MainWindow::resetLayout() {
+    for (int i = 0; i < 5; ++i) {
+        QWidget *w = nullptr;
+        switch (i) {
+            case 0: w = leftCard_; break; case 1: w = settingsBox_; break; case 2: w = transport_; break;
+            case 3: w = timelineCard_; break; case 4: w = editorCard_; break;
+        }
+        if (w) w->setHidden(false);
+    }
+    if (mainSplit_) mainSplit_->setSizes({340, std::max(600, width() - 360)});
+    if (right_) right_->setSizes({260, 54, 190, 420});
+    syncPanelActions();
+    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+    settings.setValue(QStringLiteral("ui/panelVisible"), 31);
+    settings.remove(QStringLiteral("ui/mainSizes"));
+    settings.remove(QStringLiteral("ui/rightSizes"));
+    settings.sync();
+}
+
+void MainWindow::saveLayoutState() {
+    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+    settings.setValue(QStringLiteral("ui/panelVisible"), visibleMask());
+    if (mainSplit_) settings.setValue(QStringLiteral("ui/mainSizes"), QVariantList{mainSplit_->size().width() > 0 ? mainSplit_->sizes().value(0) : 340, mainSplit_->sizes().value(1, 1000)});
+    if (right_) { const QList<int> sz = right_->sizes(); QVariantList v; for (int x : sz) v << x; settings.setValue(QStringLiteral("ui/rightSizes"), v); }
+    settings.setValue(QStringLiteral("ui/geometry"), saveGeometry());
+}
+
+void MainWindow::restoreLayoutState() {
+    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+    const QString envMask = qEnvironmentVariable("ECHOLRC_UI_PANELS");
+    const int mask = (!envMask.isEmpty()) ? envMask.toInt() : settings.value(QStringLiteral("ui/panelVisible"), 31).toInt();
+    for (int i = 0; i < 5; ++i) {
+        if (!(mask & (1 << i))) {
+            QWidget *w = nullptr;
+            switch (i) {
+                case 0: w = leftCard_; break; case 1: w = settingsBox_; break; case 2: w = transport_; break;
+                case 3: w = timelineCard_; break; case 4: w = editorCard_; break;
+            }
+            if (w) w->setHidden(true);
+        }
+    }
+    const QVariantList ms = settings.value(QStringLiteral("ui/mainSizes")).toList();
+    if (mainSplit_ && ms.size() == 2) mainSplit_->setSizes({ms[0].toInt(), ms[1].toInt()});
+    const QVariantList rs = settings.value(QStringLiteral("ui/rightSizes")).toList();
+    if (right_ && rs.size() == 4) right_->setSizes({rs[0].toInt(), rs[1].toInt(), rs[2].toInt(), rs[3].toInt()});
+    syncPanelActions();
+}
+
 
 void MainWindow::applyConfigToUi() {
     const std::string cfgPath = defaultConfigPath();
@@ -943,14 +1087,9 @@ void MainWindow::applyTheme(const QString &theme) {
     QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
     settings.setValue(QStringLiteral("ui/theme"), uiTheme_);
     if (timeline_) timeline_->update();
-}
-
-void MainWindow::onThemeChanged(int index) {
-    if (index < 0 || !themeCombo_) return;
-    const QString theme = themeCombo_->itemData(index).toString();
-    if (theme == uiTheme_) return;
-    applyTheme(theme);
-    statusBar()->showMessage(ui::tr("外观已切换"), 2500);
+    for (QWidget *w : QApplication::allWidgets()) {
+        if (w->objectName() == QLatin1String("playButton")) w->update();
+    }
 }
 
 void MainWindow::onToggleLogging(bool enabled) {
@@ -980,13 +1119,6 @@ void MainWindow::onToggleLogging(bool enabled) {
     }
 }
 
-void MainWindow::onLanguageChanged(int index) {
-    if (index < 0 || !uiLangCombo_) return;
-    const QString lang = uiLangCombo_->itemData(index).toString();
-    if ((lang == QLatin1String("en")) == ui::english()) return;
-    setUiLanguage(lang);
-}
-
 void MainWindow::setUiLanguage(const QString &lang) {
     const bool en = (lang == QLatin1String("en"));
     if (en == ui::english()) return;
@@ -1010,17 +1142,20 @@ void MainWindow::rebuildUiForLanguage() {
     const int oldLangIdx = languageCombo_ ? languageCombo_->currentIndex() : 0;
     const int oldEngineIdx = engineCombo_ ? engineCombo_->currentIndex() : 0;
     const int oldTaskRow = taskList_ ? taskList_->currentRow() : -1;
+    // 保存布局与面板显隐到 QSettings，重建后恢复
+    saveLayoutState();
     const QByteArray oldGeometry = saveGeometry();
-    const QList<int> oldSizes = mainSplit_ ? mainSplit_->sizes() : QList<int>();
     // 清空指针，重建全部控件
     QWidget *oldCentral = takeCentralWidget();
     if (oldCentral) oldCentral->deleteLater();
+    leftCard_ = nullptr; right_ = nullptr; settingsBox_ = nullptr; transport_ = nullptr; timelineCard_ = nullptr; editorCard_ = nullptr; settingsBody_ = nullptr;
+    panelActionQueue_ = panelActionSettings_ = panelActionTransport_ = panelActionTimeline_ = panelActionEditor_ = panelActionResetLayout_ = nullptr;
     taskList_ = nullptr; queueSummary_ = nullptr; nowPlayingLabel_ = nullptr; playButton_ = nullptr;
     startButton_ = nullptr; pauseButton_ = nullptr; currentProgress_ = nullptr; positionSlider_ = nullptr;
     engineCombo_ = nullptr; modelCombo_ = nullptr; languageCombo_ = nullptr; threadsSpin_ = nullptr;
     offsetSpin_ = nullptr; fmtLrc_ = nullptr; fmtSrt_ = nullptr; fmtVtt_ = nullptr; fmtTxt_ = nullptr;
     embedCheck_ = nullptr; backupCheck_ = nullptr; denoiseCheck_ = nullptr; normalizeCheck_ = nullptr;
-    gpuCheck_ = nullptr; translateCheck_ = nullptr; uiLangCombo_ = nullptr; themeCombo_ = nullptr;
+    gpuCheck_ = nullptr; translateCheck_ = nullptr;
     timeline_ = nullptr; segmentTable_ = nullptr; editorTitle_ = nullptr; editorMeta_ = nullptr;
     detailLabel_ = nullptr; engineHint_ = nullptr; recommendLabel_ = nullptr; queueSummary_ = nullptr;
     currentTaskId_ = 0; lastSnapshot_ = QueueSnapshot{};
@@ -1050,7 +1185,7 @@ void MainWindow::rebuildUiForLanguage() {
     }
     (void)oldTaskRow;
     if (!oldGeometry.isEmpty()) restoreGeometry(oldGeometry);
-    if (!oldSizes.isEmpty()) mainSplit_->setSizes(oldSizes);
+    restoreLayoutState();
     applySnapshot(queue_.snapshot());
     if (taskList_->count() > 0) taskList_->setCurrentRow(0);
     detailLabel_->setText(ui::tr("暂无结果"));
@@ -1394,6 +1529,7 @@ void MainWindow::refreshEditor() {
         editorTitle_->setText(ui::tr("歌词与时间轴校对"));
         editorMeta_->setText(ui::tr("添加音频并识别后在此校对"));
         nowPlayingLabel_->setText(ui::tr("未加载音频"));
+        nowPlayingLabel_->setToolTip(QString());
         positionSlider_->setValue(0);
         return;
     }
@@ -1733,6 +1869,16 @@ void MainWindow::loadAudioForTest(const QString &audioPath) {
 }
 
 void MainWindow::prepareScreenshotForTest() {
+    // 允许截图测试传入窗口尺寸（ECHOLRC_UI_WINDOW=WxH），检验窗口化/窄宽度下文字不被遮挡
+    {
+        const QString spec = qEnvironmentVariable("ECHOLRC_UI_WINDOW");
+        const QStringList wh = spec.split('x');
+        if (wh.size() == 2) {
+            bool ok1 = false, ok2 = false;
+            const int w = wh[0].toInt(&ok1), h = wh[1].toInt(&ok2);
+            if (ok1 && ok2 && w >= 860 && h >= 560) resize(w, h);
+        }
+    }
     // 使用内置示例分段展示时间轴与编辑表的版式（不写任何文件）
     std::vector<Segment> demo = {
         {0.0, 2.6, "晚风轻轻吹过安静的街道"},
@@ -1770,6 +1916,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
             return;
         }
     }
+    saveLayoutState();
     if (player_) player_->stop();
     queue_.clear(true);
     event->accept();

@@ -228,6 +228,21 @@ public class MainActivity extends AppCompatActivity {
         spinnerFormats = findViewById(R.id.spinnerFormats);
         checkEmbed = findViewById(R.id.checkEmbed);
         textModelHint = findViewById(R.id.textModelHint);
+        // 识别设置折叠：点击标题行展开/收起（持久化于 SharedPreferences）
+        {
+            final android.view.View settingsCard = findViewById(R.id.settingsCard);
+            final TextView settingsChevron = findViewById(R.id.settingsChevron);
+            final boolean[] expanded = {Prefs.sp(this).getBoolean("settings_expanded", true)};
+            settingsCard.setVisibility(expanded[0] ? android.view.View.VISIBLE : android.view.View.GONE);
+            settingsChevron.setText(expanded[0] ? "▾" : "▸");
+            findViewById(R.id.settingsToggle).setOnClickListener(v -> {
+                expanded[0] = !expanded[0];
+                settingsCard.setVisibility(expanded[0] ? android.view.View.VISIBLE : android.view.View.GONE);
+                settingsChevron.setText(expanded[0] ? "▾" : "▸");
+                Prefs.sp(this).edit().putBoolean("settings_expanded", expanded[0]).apply();
+            });
+        }
+
         textTaskHeader = findViewById(R.id.textTaskHeader);
         textEmpty = findViewById(R.id.textEmpty);
         listTasks = findViewById(R.id.listTasks);

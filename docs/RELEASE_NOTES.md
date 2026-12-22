@@ -2,7 +2,7 @@
 
 发布日期：2026-12-22 · 许可：GPL-3.0-or-later
 
-## 本轮更新（v0.4.0 重新发布第六版）
+## 本轮更新（v0.4.0 重新发布第七版）
 
 1. **本地日志改为“设置项，默认关闭”**：恢复三端本地日志组件（`include/echolrc/log.hpp`、`src/core/log.cpp`、`AppLog.java`、JNI sink 与 `Logger` 设置持久化），但**默认不创建目录、不写任何日志**。显式开启方式：桌面 GUI **设置(&S) → 写入本地日志（默认关闭）**（勾选后按天写 `<桌面>/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`）；CLI `echolrc config set logging=true`（`ECHOLRC_LOG_DIR` 仅覆盖目录，不再隐式开启）；Android 顶栏「⚙」→「本地日志」（开启后写 `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`，SharedPreferences `echolrc_settings/logging_enabled`）。关闭时不产生日志目录；日志仅本机保存，不联网，用户可随时关闭。
 2. **Windows 安装器默认申请管理员权限**：`RequestExecutionLevel admin`（manifest `requireAdministrator`），默认安装到 `%ProgramFiles%\EchoLRC`，桌面/开始菜单/右键菜单/卸载注册表为全机级（`SetShellVarContext all`，写入 HKLM）。根因已由用户确认是缺少管理员权限。
@@ -22,8 +22,8 @@
 
 - **Android 正式签名 release 包**：`dist/android/EchoLRC-0.4.0-arm64-v8a-release.apk`（61,094,819 字节），`assembleRelease`、v2+v3 签名、**非 debuggable**、去掉调试符号；证书 `CN=EchoLRC, OU=Release, O=EchoLRC, C=CN`（RSA 4096，有效期 10,000 天）。签名密钥库保存在仓库外，**不提交、不放进 Release**；旧的 debug 签名 APK 已被 release 资产替换（从 debug 版升级需先卸载一次）。
 - **桌面 GUI 界面重设计（JetBrains New UI 风格）**：顶栏与工作区同底色（深色 `#1E1F22` / 面板 `#2B2D30` / 强调色 `#3574F0`；浅色 `#F7F8FA` / `#FFFFFF` / `#3574F0`）；左侧任务队列为工具窗口风格，参数卡片、播放器条、时间轴、歌词表分区明确；主按钮（＋音频、▶开始识别）蓝底独立，次操作（导入模型、暂停、清空、移除等）分组不拥挤；按钮/输入框统一 6–8px 圆角、细边框、扁平配色。
-- **桌面 GUI 中/英文切换**：顶栏右侧“界面语言（简体中文 / English）”与菜单 **设置 → 界面语言**，即时切换菜单、顶栏、面板、提示、对话框、导入结果、诊断/关于与时间轴提示，选择写入 QSettings 持久化（`ui/language`）。启动参数 `--ui-lang zh|en` 可临时覆盖。中文字符串通过 `src/gui/ui.cpp` 内 170+ 条翻译表（`ui_strings.inc`）映射为英文。
-- **桌面 GUI 深/浅主题**：顶栏右侧“外观主题（深色 / 浅色 / 跟随系统）”、菜单 **设置 → 外观主题**；切换立即刷新 QSS、调色板、任务状态色与时间轴自绘配色（`ui::color(Tone)` 语义色），并写入 QSettings（`ui/theme`）重启保持。“跟随系统”在 Qt 6.5+ 读取 `QStyleHints::colorScheme()`（Windows/Linux 桌面原生深浅色、Wayland 下由 compositor 提供）。启动参数 `--ui-theme dark|light` 可临时覆盖。
+- **桌面 GUI 中/英文切换**：菜单 **设置 → 界面语言**（第七版起顶栏下拉已移除），即时切换菜单、面板、提示、对话框、导入结果、诊断/关于与时间轴提示，选择写入 QSettings 持久化（`ui/language`）。启动参数 `--ui-lang zh|en` 可临时覆盖。中文字符串通过 `src/gui/ui.cpp` 内 170+ 条翻译表（`ui_strings.inc`）映射为英文。
+- **桌面 GUI 深/浅主题**：菜单 **设置 → 外观主题**（深色 / 浅色 / 跟随系统；第七版起顶栏下拉已移除）；切换立即刷新 QSS、调色板、任务状态色与时间轴自绘配色（`ui::color(Tone)` 语义色），并写入 QSettings（`ui/theme`）重启保持。“跟随系统”在 Qt 6.5+ 读取 `QStyleHints::colorScheme()`（Windows/Linux 桌面原生深浅色、Wayland 下由 compositor 提供）。启动参数 `--ui-theme dark|light` 可临时覆盖。
 - **Linux Wayland 适配**（`src/gui/main.cpp`）：`setDesktopFileName("echolrc")` 提供正确的 Wayland app_id；分数缩放取整策略 `PassThrough`；原生 Wayland 平台插件（`QT_QPA_PLATFORM=wayland`）优先；`ECHOLRC_QT_PLATFORM=xcb` 可在不显式设 `QT_QPA_PLATFORM` 时一键回退 XWayland；Linux 不强制设置 Windows 专用字体，交给 fontconfig/Qt；Fusion + 应用内 QSS 不受桌面平台主题影响。**详细中文编译说明见 `docs/LINUX_GUI_BUILD.md`，构建脚本 `scripts/linux/build_gui.sh`**（只提供中文版说明）。⚠️ **本机没有可用的 Linux 图形环境/虚拟机，Linux GUI 二进制未在本机构建、未在真实 Wayland 会话上实测**；仅完成了源码层面的 Wayland 适配、脚本和中文文档。Windows 版 GUI 已用离屏平台实测四组（深/浅 × 中/英）截图并通过像素采样核对主题色与切换生效。
 - **Android 深/浅主题与中/英文**：`values/colors.xml`（浅色）与 `values-night/colors.xml`（深色 JetBrains 配色）配对，所有 drawable 改用 `@color/*`；主题 `Theme.Material3.DayNight.NoActionBar` + 状态栏 `windowLightStatusBar` 随日夜变化。顶栏右上「⚙」→ 设置：**界面语言**（简体中文/English，Activity `recreate()` 即时生效）、**外观主题**（深色/浅色/跟随系统，`AppCompatDelegate.setDefaultNightMode`）、**本地日志（默认关闭）**。主界面按钮重新分组（顶行 ＋音频/导入模型；全宽主按钮 ▶ 开始识别；次行 暂停/取消全部/清除已完成），顶栏与内容同色，卡片 8dp 圆角、6dp 按钮圆角。
 - **Windows 安装器/CLI/Linux 包** 已同步重编：Windows 安装包 `EchoLRC-0.4.0-win64-setup.exe`（体积见下方校验/表格）、Linux 4 个 deb/rpm（含恢复后默认关闭的日志模块与中英文日志状态）；CLI 新增 `logging` 配置项（`echolrc config show` 显示 `logging=false`；`echolrc doctor` 显示“本地日志: 未开启（默认关闭…）”）。
@@ -38,6 +38,18 @@
 - **CI workflow 清理**：Linux job 删除 `qt6` 缺失环境下必然失败的 nFPM 打包步骤，改为构建 `echolrc-cli + echolrc-gui + echolrc-tests`，运行单测、`file/ldd/--version/--screenshot` 离屏冒烟，上传 GUI 二进制与深/浅截图 artifact。Windows/Android job 保持上一版修复（Windows GUI 编译成功、Android debug APK 成功）。
 - **发布资产变化**：新增 `EchoLRC-0.4.0-linux-x64-gui` 与 `RELEASE_NOTES.md` 更新；`SHA256SUMS.txt` 现含 7 个二进制（6 个安装包 + Linux GUI 便携可执行）；其余资产字节未变。Release 正文更新为第六版。
 - **仍未实测（如实）**：Linux GUI 在真实 Wayland 合成器（Mutter/KWin/Sway）下的窗口装饰、输入法、分数缩放；Linux GUI 的音频试听（CI offscreen 无 PulseAudio，日志 `PulseAudioService: pa_context_connect() failed` 属预期）；Linux GUI 的 ASR 实机推理；Android release APK 真机运行。
+
+## v0.4.0 第七版：UI 层面精简、灵活与现代风格（Windows 桌面与 Android）
+
+按反馈先处理 UI 层面的四个问题，三端统一「现代、简约、清晰、灵活」方向：
+
+1. **去掉 Windows 桌面顶栏的冗余大区块**：删除整条 54px 品牌顶栏（大 logo、标题/宣传副标题、"● 零联网 / LRC·SRT·VTT·TXT / ID3v2 SYLT" 三个营销胶囊及语言/主题两个下拉框）。语言、外观主题、日志开关统一在菜单 **设置(&S)** 中；窗口上方只保留菜单栏与工作区。Android 顶栏同步精简为 18sp 标题 + 11sp 副标题 + 小离线徽标 + 40dp 设置按钮。
+2. **右侧改为四个可自由拖动的垂直面板 + 「窗口(&W)」菜单**：任务队列 |（右侧）识别参数 / 播放器 / 时间轴可视化 / 歌词与时间轴校对；主水平分割与右垂直分割的拖动手柄 hover 高亮且可折叠。「窗口(&W)」菜单提供 5 个可勾选项（任务队列、识别参数、播放器、时间轴可视化、歌词与时间轴校对），快捷键 `Ctrl+Alt+1..5`；每个面板左上角 chevron（▾/▸）可即点即隐藏/显示；另有「恢复默认布局」。面板显隐与各分割尺寸/窗口几何保存于 QSettings（`ui/panelVisible`、`ui/mainSizes`、`ui/rightSizes`、`ui/geometry`），下次启动或切换界面语言后保持。Android 「识别设置」卡片改为可点击标题行折叠/展开（默认展开，持久化 `settings_expanded`），主操作（＋音频 / 导入模型 / ▶开始识别）移到其上。
+3. **修复窗口化/窄窗口文字被遮挡**：新增 `ElidedLabel` 自动省略标签（带完整文本 tooltip），用于播放器当前文件名、任务队列计数、歌词校对标题/元信息；新增 `FlowLayout` 自适应流式布局，参数/格式/高级选项/导入按钮在宽度不足时自动折行；最小窗口从 1180×760 放宽到 **860×560**，按钮/下拉/输入框最小宽度与省略策略重整；英文长标题在 900×600 下也完整显示不越界。离屏截图在 1430×880、900×580、980×620 下验证。
+4. **重做下拉框与勾选框**：新增自绘 `AppComboBox`（30px 高、细描边圆角、悬停/聚焦蓝色边框、自绘细线 chevron、弹出项 30px 行高 + hover/选中态圆角高亮、可编辑识别语言透明内嵌编辑框）与 `AppCheckBox`（16px 圆角方框、细描边、悬停/焦点反馈、自绘对勾 Path、支持半选、文字优先省略）。识别参数表单不再用刻板四列表格：左侧紧凑标签 + 弹性列宽；导出格式/高级选项用流式布局随窗口重排。
+- **验证（如实）**：Windows GUI 经 `tools\build-win-gui.cmd` 全量重编通过；离屏渲染 4 组（深/浅 × 中/英）+ 窄窗口 2 组，像素采样确认顶栏删除（仅剩菜单栏，顶部与面板为 `#1E1F22/#2B2D30`，浅色 `#F7F8FA/#FFFFFF`）；900×580 与 980×620 下 ASCII 轮廓显示布局完整；`ECHOLRC_UI_PANELS` 掩码（31/18 等）验证面板确实隐藏并重新分配空间；`ECHOLRC_UI_WINDOW=WxH` 仅用于截图尺寸测试。**鼠标拖拽分割条/点击菜单/下拉弹层的交互未能在无显示器 offscreen 环境点击验证**（代码走标准 QSplitter 与 QMenu/QAction 路径）。
+- **Windows 安装器** 已用新版 GUI/CLI 重编（204,411,168 字节）；**Android release APK** 已用新版布局/Java 以正式密钥重编（61,095,539 字节，v2/v3 签名，无 INTERNET 权限，6 个 arm64 库）；Android 真机/模拟器仍未运行。Linux GUI 需由 GitHub Actions 用新版源码重编（push 后 run 自动触发），本轮未在 Linux 实机重新产出新二进制。
+- 截图：`docs/screenshots/windows-gui-dark-zh.png`、`windows-gui-light-en.png`、`windows-gui-narrow-dark-zh.png`。
 
 ## 亮点
 

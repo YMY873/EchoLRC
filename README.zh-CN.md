@@ -73,7 +73,7 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 | 分句合并 / 拆分、长句自动切分 | ✅ | 合并/按时间中点拆分/文本位置拆分/`--max-chars` |
 | 任务队列：暂停/继续/取消/清空 | ✅ | CLI 与桌面串行队列；Android 前台服务队列 |
 | 模型手动导入、切换、分级提示 | ✅ | 不联网下载；导入复制到本地模型库 |
-| 界面中/英文与深/浅主题 | ✅ 桌面实测；Android 构建通过未真机 | 顶栏设置即时切换并持久化；三端均为 JetBrains New UI 风格配色（深色 `#1E1F22/#2B2D30/#3574F0`，浅色 `#F7F8FA/#FFFFFF`） |
+| 界面中/英文与深/浅主题 | ✅ 桌面实测；Android 构建通过未真机 | 菜单「设置」即时切换并持久化；顶栏冗余品牌区已移除，右侧四面板可拖动/折叠/隐藏；自绘下拉/勾选框；三端 JetBrains New UI 配色（深色 `#1E1F22/#2B2D30/#3574F0`，浅色 `#F7F8FA/#FFFFFF`） |
 | 本地日志 | ✅ 设置项（默认关闭） | 桌面 设置→写入本地日志；CLI `echolrc config set logging=true`；Android 设置→本地日志；默认不创建日志目录 |
 | 多引擎切换 | ✅ 已内置 | whisper.cpp；sherpa-onnx（C API 动态库，三端内置）；faster-whisper（嵌入式 Python 3.12 + CTranslate2，Windows/Linux 内置） |
 | 可选降噪 / 响度归一化 | ✅ | FFmpeg `afftdn` / `loudnorm` |

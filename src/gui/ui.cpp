@@ -88,13 +88,20 @@ QPushButton#playButton:hover { background: $AccentHover; }
 QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit { background: $InputBg; border: 1px solid $InputBorder; border-radius: 6px; padding: 5px 9px; min-height: 22px; color: $Text; selection-background-color: $Accent; selection-color: $White; }
 QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover { border-color: $BorderStrong; }
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus { border-color: $Accent; }
-QComboBox::drop-down { border: none; width: 24px; }
-QComboBox QAbstractItemView { background: $Panel; border: 1px solid $BorderStrong; selection-background-color: $Selection; selection-color: $Text; outline: 0; padding: 4px; }
-QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 18px; background: transparent; border: none; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: right center; width: 24px; border: none; background: transparent; }
+QComboBox::down-arrow { image: none; width: 0px; height: 0px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid $TextMuted; margin-right: 6px; }
+QComboBox QAbstractItemView { background: $Panel; border: 1px solid $BorderStrong; selection-background-color: $Selection; selection-color: $Text; outline: 0; padding: 4px; show-decoration-selected: 0; }
+QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; border-radius: 4px; color: $Text; }
+QComboBox QAbstractItemView::item:hover { background: $Hover; }
+QComboBox QAbstractItemView::item:selected { background: $Selection; color: $Text; }
+QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 20px; background: transparent; border: none; margin-right: 2px; }
+QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: $Hover; border-radius: 3px; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: none; width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-bottom: 4px solid $TextMuted; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: none; width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid $TextMuted; }
 QCheckBox { spacing: 6px; color: $Text; padding: 2px 0; }
 QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid $CheckIndicatorBorder; background: $CheckIndicatorBg; }
 QCheckBox::indicator:hover { border-color: $Accent; }
-QCheckBox::indicator:checked { background: $Accent; border-color: $Accent; image: url(:/qt-project.org/styles/commonstyle/images/standardbutton-apply-16.png); }
+QCheckBox::indicator:checked { background: $Accent; border-color: $Accent; }
 QRadioButton { color: $Text; spacing: 6px; }
 QRadioButton::indicator { width: 15px; height: 15px; border-radius: 8px; border: 1px solid $CheckIndicatorBorder; background: $CheckIndicatorBg; }
 QRadioButton::indicator:checked { border: 4px solid $Accent; background: $CheckIndicatorBg; }
@@ -138,6 +145,38 @@ QFrame#playerCard { background: $Panel; border: 1px solid $Border; border-radius
 QFrame#emptyState { background: transparent; }
 QPushButton#linkButton { background: transparent; border: none; color: $Accent; padding: 4px 6px; }
 QPushButton#linkButton:hover { color: $AccentHover; text-decoration: underline; }
+/* ---- JetBrains 工具窗口风格：面板标题栏、折叠按钮、分割手柄 ---- */
+QFrame#panelHeader { background: transparent; border: none; }
+QFrame#panelHeader:hover { background: $ItemHover; border-radius: 6px; }
+QLabel#collapseChevron { color: $TextMuted; font-size: 12px; }
+QToolButton#headerButton { background: transparent; border: none; border-radius: 4px; color: $TextMuted; padding: 0; min-width: 24px; min-height: 24px; font-size: 13px; }
+QToolButton#headerButton:hover { background: $Hover; color: $Text; }
+QToolButton#headerButton:pressed { background: $Selection; }
+QToolButton#headerButton:checked { background: $Selection; color: $Text; }
+QToolButton#headerButton:disabled { color: $TextFaint; }
+QToolButton#windowButton { background: transparent; border: none; border-radius: 4px; color: $TextMuted; min-width: 28px; min-height: 28px; font-size: 15px; }
+QToolButton#windowButton:hover { background: $Hover; color: $Text; }
+QToolButton#windowButton#windowClose:hover { background: #E5484D; color: #FFFFFF; }
+QFrame#thinToolbar { background: transparent; border: none; }
+QSplitter::handle { background: transparent; }
+QSplitter::handle:hover { background: $Accent; border-radius: 3px; }
+QSplitter::handle:vertical { height: 8px; margin: 2px 22px; }
+QSplitter::handle:horizontal { width: 8px; margin: 22px 2px; }
+QSplitter::handle:pressed { background: $AccentHover; }
+QFrame#workspace { background: transparent; border: none; }
+QFrame#statusStrip { background: transparent; border: none; }
+QLabel#fieldLabel { color: $TextMuted; font-size: 12px; }
+QLabel#editorMetaLabel { color: $TextMuted; font-size: 12px; }
+QFrame#editorToolbar { background: transparent; border: none; }
+QPushButton#toolButton { background: transparent; border: 1px solid transparent; color: $TextMuted; border-radius: 5px; padding: 4px 9px; min-height: 20px; }
+QPushButton#toolButton:hover { background: $Hover; color: $Text; border-color: $Border; }
+QPushButton#toolButton:checked { background: $Selection; color: $Text; border-color: $Accent; }
+QPushButton#primaryCompact { background: $Accent; border: 1px solid $Accent; color: $White; font-weight: 600; border-radius: 5px; padding: 5px 14px; min-height: 20px; }
+QPushButton#primaryCompact:hover { background: $AccentHover; border-color: $AccentHover; }
+QPushButton#primaryCompact:disabled { background: $PrimaryDisabledBg; color: $PrimaryDisabledText; border-color: $PrimaryDisabledBg; }
+QPushButton#smallButton { padding: 4px 10px; min-height: 20px; border-radius: 5px; }
+QLabel#queueEmptyHint { color: $TextFaint; padding: 12px; }
+QFrame#queueFooter { background: transparent; border: none; }
 )QSS";
 
 QString expandQss() {
