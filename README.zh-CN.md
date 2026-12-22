@@ -88,9 +88,10 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 | Windows x64 | Windows 10/11 | `EchoLRC-0.4.0-win64-setup.exe`（NSIS 安装包，含 GUI、CLI、tiny 模型、FFmpeg）、便携目录 `dist-win/EchoLRC/` |
 | Linux x64 | glibc ≥ 2.28（Ubuntu 20.04+ / Debian 10+ 等） | `echolrc_0.4.0_amd64.deb`、`echolrc-0.4.0-1.x86_64.rpm`（CLI） |
 | Linux ARM64 | glibc ≥ 2.28 | `echolrc_0.4.0_arm64.deb`、`echolrc-0.4.0-1.aarch64.rpm`（CLI，GLIBC 2.28） |
-| Android arm64-v8a | Android 8.0（API 26）及以上，目标 API 36 | `EchoLRC-0.4.0-arm64-v8a-debug.apk`（侧载） |
+| Android arm64-v8a | Android 8.0（API 26）及以上，目标 API 36 | `EchoLRC-0.4.0-arm64-v8a-release.apk`（正式签名侧载） |
+| Linux x64 桌面 GUI | Ubuntu 24.04+ / glibc 2.39 / Qt 6.4+ | `EchoLRC-0.4.0-linux-x64-gui`（CI 实际构建的 ELF，4.4 MB，便携可执行；见 `docs/LINUX_GUI_BUILD.md`） |
 
-> Linux 桌面 GUI 源码位于 `src/gui/`，使用同一套 Qt6 Widgets 代码，需在 Linux 目标环境用 Qt6 工具链自行编译（Windows 上用 Zig 交叉编译 CLI 已验证；Linux GUI 本机未实测，见「测试与验证状态」）。
+> Linux 桌面 GUI 与 Windows 共用 `src/gui/` 同一套 Qt6 Widgets 源码，已由 GitHub Actions 在 Ubuntu 24.04（Qt 6.4.2 + Qt Multimedia + Wayland 平台插件）上真实编译、运行 `--version` 并离屏渲染深/浅主题与中/英文截图（run 51035572038）；Wayland 适配与中文编译说明见 `docs/LINUX_GUI_BUILD.md`。真实 Wayland 合成器会话未实测。
 
 ## 安装与快速开始
 
@@ -372,7 +373,7 @@ python scripts/linux/build_packages.py `
 - Android 真机/模拟器运行与界面截图（本机有 AVD 系统镜像但 `avdmanager` 要求 JDK 17 并受阻；没有连接的真机）。APK 仅做了构建与静态校验。
 - Linux/Android 上的 sherpa-onnx 真机推理与 Linux 上的 faster-whisper 真机推理（运行时与安装包已内置并做了归档/架构检查，但本机无可用 Linux/Android 真机环境，未实机运行）。
 - 人声分离真实运行（仅接口/配置占位）。
-- Linux GUI 的编译与运行。
+- Linux GUI 真实 Wayland 合成器会话（窗口装饰/输入法/分数缩放）与音频试听（CI offscreen 无 PulseAudio）的实测；编译、启动、离屏渲染已由 CI 通过。
 
 ## 打包与发布
 
@@ -414,7 +415,7 @@ python scripts/linux/build_packages.py `
 - 识别分段来自 whisper.cpp 的句级时间戳；词级对齐（WhisperX）尚未内置。
 - 5 分钟分块目前无重叠；长音频时间戳依赖 whisper.cpp 每块的 10ms 精度时间戳与统一偏移，尚无跨块全局校准优化。
 - 人声分离/热词词典（prompt 可用）/GPU CUDA 需用户自行配置与构建（`ECHOLRC_WITH_VULKAN=ON` 或外部 faster-whisper）。
-- 当前 Linux 交付仅 CLI；GUI 源码可跨平台编译但未在本机产出 Linux 包。
+- Linux deb/rpm 仅含 CLI；Linux GUI 以独立 ELF `EchoLRC-0.4.0-linux-x64-gui` 交付（CI 构建，依赖系统 Qt 6.4+），尚未打进 deb/rpm。
 - Windows 内置 FFmpeg 为 GPL 共享构建（不是因为需要 GPL 组件，而是 BtbN 仅提供 GPL 预编译共享版）。如需要完全 LGPL，可自行替换同目录 DLL 与 ffmpeg.exe。
 - Android 为 debug 签名、debuggable 构建（APK 约 61 MB，含未 strip 调试信息的本地库）；发布到应用商店前需要 release 签名与 `assembleRelease`。
 - 发布前修复：`onWhisperAbort` 误把 `std::function::operator bool` 当取消结果（非空回调恒真），导致 GUI/批量队列在 whisper 编码阶段返回 `-6`——已改为真正调用回调；`whisper_full` 的 `detect_language` 是“仅检测语言”开关，正常 auto 识别必须为 `false`，已修正；deb 的 `postinst` 必须 LF 换行且 `echolrc` 符号链接必须包内相对。详见 [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)。

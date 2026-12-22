@@ -2,7 +2,7 @@
 
 发布日期：2026-12-22 · 许可：GPL-3.0-or-later
 
-## 本轮更新（v0.4.0 重新发布第五版）
+## 本轮更新（v0.4.0 重新发布第六版）
 
 1. **本地日志改为“设置项，默认关闭”**：恢复三端本地日志组件（`include/echolrc/log.hpp`、`src/core/log.cpp`、`AppLog.java`、JNI sink 与 `Logger` 设置持久化），但**默认不创建目录、不写任何日志**。显式开启方式：桌面 GUI **设置(&S) → 写入本地日志（默认关闭）**（勾选后按天写 `<桌面>/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`）；CLI `echolrc config set logging=true`（`ECHOLRC_LOG_DIR` 仅覆盖目录，不再隐式开启）；Android 顶栏「⚙」→「本地日志」（开启后写 `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`，SharedPreferences `echolrc_settings/logging_enabled`）。关闭时不产生日志目录；日志仅本机保存，不联网，用户可随时关闭。
 2. **Windows 安装器默认申请管理员权限**：`RequestExecutionLevel admin`（manifest `requireAdministrator`），默认安装到 `%ProgramFiles%\EchoLRC`，桌面/开始菜单/右键菜单/卸载注册表为全机级（`SetShellVarContext all`，写入 HKLM）。根因已由用户确认是缺少管理员权限。
@@ -29,6 +29,15 @@
 - **Windows 安装器/CLI/Linux 包** 已同步重编：Windows 安装包 `EchoLRC-0.4.0-win64-setup.exe`（体积见下方校验/表格）、Linux 4 个 deb/rpm（含恢复后默认关闭的日志模块与中英文日志状态）；CLI 新增 `logging` 配置项（`echolrc config show` 显示 `logging=false`；`echolrc doctor` 显示“本地日志: 未开启（默认关闭…）”）。
 - **GitHub Actions CI 修复并全绿**：`third_party/taglib` 原先是嵌套 git 仓库（gitlink mode 160000）且无 `.gitmodules`，导致 GitHub checkout 后缺少 TagLib、三平台配置全部失败。已将 TagLib 2.1.1 的 463 个源码文件作为普通跟踪文件纳入仓库（`third_party/taglib/**`，删除嵌套 `.git`）；workflow 全部 `actions/checkout` 加 `submodules: false`；Linux 增加 `zlib1g-dev`；Windows 安装 Qt 时显式 `-m qtmultimedia`、不再对非 Qt 的 `echolrc-cli.exe` 调 `windeployqt`、缺少完整 staging（FFmpeg/嵌入式 Python 运行时不在 CI 中）时跳过 NSIS 打包；Android 不再调用已弃用的 `android-actions/setup-android@v3`（其 `sdkmanager` 因找不到 `tools` 包失败），改用 runner 预装的 SDK 安装 platform/build-tools/NDK 并以 `bash gradlew --no-daemon assembleDebug` 构建 CI 校验用 debug APK（正式 release APK 的签名密钥在仓库外，只在本机构建）。最终 `main` 提交 `e5ab874` 的 push 运行 `51028639158` 三平台全部成功；tag `v0.4.0`（同一提交）的运行 `51030462279` 首次 Android 因依赖解析网络错误失败、重新运行失败 job 后 **attempt 2 三平台全部成功**（Linux 1.56 MB / Windows GUI CI 65 MB / Android CI debug APK 57.8 MB artifact）。
 - **验证状态（如实）**：Windows C++ 单测全部通过；GUI 4 组截图实测（离屏 `--screenshot`，深色/浅色主题像素采样与中/英文切换）；CLI `config show/set logging` 与 `doctor` 实测；Windows 安装器仅重新构建（**未重新做静默安装测试**，时间原因）；Android release APK 完成编译、v2/v3 签名校验、`aapt` 静态确认无 debuggable、无 INTERNET、包含 6 个原生 `.so`，**未在真机/模拟器安装运行**；Linux CLI 两架构交叉编译通过并重打 4 包，**Linux GUI 未构建、Linux 包未实机安装运行**；日志默认关闭行为经代码路径与 `config show`/`doctor` 检查（桌面 GUI 未逐个点击验证日志开关）。
+
+## v0.4.0 第六版：Linux GUI 已由 GitHub Actions 实际构建
+
+- **Linux GUI 产物（已由 CI 在 Ubuntu 24.04 runner 上用 Qt 6.4.2 + Qt Wayland 平台插件真实编译运行）**：`EchoLRC-0.4.0-linux-x64-gui`（4,412,736 字节，ELF x86-64，链接 `libQt6Widgets/libQt6Multimedia/libQt6Gui/libQt6Core/libQt6Network/libQt6DBus`），随 `SHA256SUMS.txt` 发布，Release 资产名同名。运行方式：`chmod +x EchoLRC-0.4.0-linux-x64-gui && ./EchoLRC-0.4.0-linux-x64-gui`；运行需系统有 Qt 6.4+（含 Multimedia）与 ffmpeg（Ubuntu 24.04：`sudo apt install libqt6widgets6 libqt6multimedia6 qt6-wayland ffmpeg`），详见 `LINUX_GUI_BUILD.md`（中文）。
+- **CI 真实构建证据**：GitHub Actions run `51035572038`（main 提交 `9208e39`，三平台全部 success）。Linux job 日志 `7_Linux GUI 离屏冒烟` 输出 `file` 为 ELF 64-bit LSB pie x86-64、`ldd` 全部找到 Qt6 库、`--version` → `EchoLRC 0.4.0`；离屏（offscreen）渲染生成 `echolrc-linux-gui-dark-zh.png`（221,346 字节，1420×880）与 `echolrc-linux-gui-light-en.png`（186,523 字节）；像素采样确认深色标题栏/面板 `#1E1F22 / #2B2D30`、浅色 `#F7F8FA / #FFFFFF`（与 Windows 桌面同色）。两张截图已放入仓库 `docs/screenshots/` 并作为 artifact 保存。`QT_QPA_PLATFORM=wayland` 在本 CI 无 Wayland compositor（`Failed to create wl_display`），但确认 Qt 找到并加载了 `wayland` 平台插件（可用插件列表含 wayland/wayland-egl）；**真实 Wayland 会话（合成器下的窗口装饰/输入法/分数缩放）未实测**。
+- **CMake 下限下调为 Qt 6.4**：仅 6.5+ 的 `styleHints()->colorScheme()` 保留 `#if QT_VERSION >= 6.5` 条件，Qt 6.4 下回退调色板亮度判断；新增 `<QProcessEnvironment>` include。Ubuntu 24.04 自带 Qt 6.4.2 可编译运行（CI 验证）；Qt 6.8 / 6.11 Windows 构建同源通过。
+- **CI workflow 清理**：Linux job 删除 `qt6` 缺失环境下必然失败的 nFPM 打包步骤，改为构建 `echolrc-cli + echolrc-gui + echolrc-tests`，运行单测、`file/ldd/--version/--screenshot` 离屏冒烟，上传 GUI 二进制与深/浅截图 artifact。Windows/Android job 保持上一版修复（Windows GUI 编译成功、Android debug APK 成功）。
+- **发布资产变化**：新增 `EchoLRC-0.4.0-linux-x64-gui` 与 `RELEASE_NOTES.md` 更新；`SHA256SUMS.txt` 现含 7 个二进制（6 个安装包 + Linux GUI 便携可执行）；其余资产字节未变。Release 正文更新为第六版。
+- **仍未实测（如实）**：Linux GUI 在真实 Wayland 合成器（Mutter/KWin/Sway）下的窗口装饰、输入法、分数缩放；Linux GUI 的音频试听（CI offscreen 无 PulseAudio，日志 `PulseAudioService: pa_context_connect() failed` 属预期）；Linux GUI 的 ASR 实机推理；Android release APK 真机运行。
 
 ## 亮点
 
@@ -90,7 +99,7 @@ Windows 启动 `EchoLRC.exe`；Android 安装 APK 后点「＋ 音频」；模�
 - Android 无 faster-whisper 运行时（引擎列表标注桌面专用）；Android sherpa-onnx 的 C++ 加载走 `dlopen(…, RTLD_NOLOAD)` 复用 `NativeCore` 已 `System.loadLibrary` 的库，但真机运行未验证；Android 导入官方模型目录建议 ZIP 或散文件多选。
 - Linux 包中 Python 运行时的文件权限在 Windows 交叉构建时由 nFPM 写为 0664；postinstall 会执行 `chmod -R a+rX /usr/lib/echolrc/python` 并在适配器调用 `python3.12` 时可执行（若发行版禁用 postinstall 需手工执行一次 chmod）。Linux 未实机运行验证。
 - 内置 tiny 模型精度有限（中文可能输出繁体），推荐导入更大模型；SenseVoice/Paraformer 输出整段文本，EchoLRC 按标点和长度比例切分时间轴，非词级强制对齐。
-- Linux 安装包（deb/rpm）仅含 CLI；GUI 源码已做 Wayland 适配，按 `docs/LINUX_GUI_BUILD.md`（中文）在本机 Qt 6.5+ 环境编译；本轮未在 Linux 上实际编译/运行 GUI。
+- Linux 安装包（deb/rpm）仅含 CLI；Linux GUI 为独立产物 `EchoLRC-0.4.0-linux-x64-gui`（由 GitHub Actions 在 Ubuntu 24.04 Qt 6.4.2 上实际编译，离屏渲染验证），需系统 Qt 6.4+ 运行库；真实 Wayland 合成器会话未实测。
 - Windows 内置 FFmpeg 为 GPL 共享构建；Android 内置 FFmpeg 为 LGPL 构建。
 - Android 正式包使用项目自有的 release keystore（仓库外保存，不随源提供）；与旧 debug 签名不兼容，从旧版升级需先卸载。如需长期分发请用你自己的 release keystore 重签。
 - 长音频每 5 分钟分块但无重叠。

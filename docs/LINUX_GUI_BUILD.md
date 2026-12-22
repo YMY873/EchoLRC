@@ -10,7 +10,7 @@
 | 编译器 | 支持 C++17 的 GCC ≥ 10 / Clang ≥ 13 | 构建核心与 whisper.cpp 需要 C++17 |
 | CMake | ≥ 3.21（推荐 3.30+） | `cmake --version` 或从 cmake.org / pip / apt 安装 |
 | 生成器 | Ninja（推荐）或 GNU Make | 脚本会在检测到 ninja 时自动使用 |
-| **Qt 6** | Qt **6.5 或更新**的 `Qt6Widgets`、`Qt6Multimedia` 开发包 | Qt 6.8 LTS / 6.11 均可。**仅装 `qt6-base-dev` 不够**，还必须装 Multimedia |
+| **Qt 6** | Qt **6.4 或更新**的 `Qt6Widgets`、`Qt6Multimedia` 开发包 | Qt 6.4（Ubuntu 24.04 自带）、Qt 6.8 LTS、6.11 均已验证可编译运行。**仅装 `qt6-base-dev` 不够**，还必须装 Multimedia |
 | FFmpeg | `ffmpeg` 在 PATH 中，或通过配置项 `ffmpegPath` 指定 | 解码 MP3/WAV/FLAC/M4A；推荐带 `libmp3lame`、FFmpeg 5.0 以上，Ubuntu 22.04 的 4.4 也可用 |
 | 模型 | 至少一个 ASR 模型（安装、运行前） | 内置 tiny 模型源码目录 `resources/models/ggml-tiny-q5_1.bin`；也可用 `docs/MODEL_DOWNLOADS.md` 中的官方直链下载更大模型 |
 | 显示会话 | X11、Wayland 或 XWayland | **Wayland 适配见第 5 节** |
@@ -26,8 +26,8 @@ sudo apt install -y build-essential cmake ninja-build pkg-config \
   ffmpeg git ca-certificates
 ```
 
-- **Ubuntu 22.04** 自带的 Qt 是 6.2，低于 6.5 下限，请改用第 2.4 节的 Qt 官方在线安装器或在 24.04 上构建。
-- **Ubuntu 24.04 / Debian 13**：`qt6-base-dev qt6-multimedia-dev`（Qt 6.4/6.8）—— Ubuntu 24.04 自带 Qt 6.4 同样低于 6.5；Debian 13 的 Qt 6.8 / Ubuntu 25.04 的 Qt 6.8 满足要求。
+- **Ubuntu 22.04** 自带的 Qt 是 6.2，低于 6.4 下限，请改用第 2.4 节的 Qt 官方在线安装器或升级到 24.04。
+- **Ubuntu 24.04 / Debian 13**：`sudo apt install qt6-base-dev qt6-multimedia-dev qt6-wayland libgl1-mesa-dev libxkbcommon-dev`（Qt 6.4.2 / 6.8）已满足要求，**GitHub Actions 就是用 Ubuntu 24.04 + Qt 6.4.2 构建出本仓库的 Linux GUI 产物**（run 51035572038）。
 
 ### 2.2 Fedora 40+ / RHEL 9 系（x86_64）
 
@@ -56,6 +56,23 @@ sudo pacman -S --needed base-devel cmake ninja pkgconf \
 4. 构建时导出 `CMAKE_PREFIX_PATH="$HOME/Qt/6.8.0/gcc_64"`。
 
 > 注意：Qt 官方预编译包仅提供 x86_64。**ARM64 Linux** 请使用发行版的 `qt6-*-devel` 包，或按第 7 节从源码构建 Qt 6.8。
+
+## 2.5 直接使用现成二进制（可选）
+
+Release 资产 `EchoLRC-0.4.0-linux-x64-gui` 是 CI 在 Ubuntu 24.04（Qt 6.4.2、GCC、glibc 2.39）上真实编译的 x86_64 ELF（4.4 MB）：
+
+```bash
+chmod +x EchoLRC-0.4.0-linux-x64-gui
+# Ubuntu 24.04 运行库（若已装开发包则自带）
+sudo apt install libqt6widgets6 libqt6multimedia6 qt6-wayland ffmpeg fonts-noto-cjk
+./EchoLRC-0.4.0-linux-x64-gui
+# 指定深/浅主题与中/英文（不影响持久配置）：
+./EchoLRC-0.4.0-linux-x64-gui --ui-theme dark --ui-lang zh
+# 在 CI 同一方式做离屏截图自测（不需要显示器）：
+QT_QPA_PLATFORM=offscreen ./EchoLRC-0.4.0-linux-x64-gui --screenshot out.png
+```
+
+> 该可执行文件动态链接系统的 Qt 6（要求 ≥ 6.4，glibc ≥ 2.39）。Debian 12 / Ubuntu 22.04 等旧发行版请按第 3 节在本机源码编译；若需 AppImage 等自带 Qt 的分发形式，请自行用 linuxdeploy 打包。
 
 ## 3. 获取源码与编译（一条命令）
 
@@ -164,7 +181,7 @@ QT_LOGGING_RULES='qt.qpa.*=true' ./build-linux-gui/src/gui/echolrc-gui 2>&1 | gr
 | 字体很小/很大或发虚 | 分数缩放见上表；也可在桌面设置里选整数缩放，或用 `QT_SCALE_FACTOR=1` 覆盖。中文缺字请安装 `fonts-noto-cjk`（Ubuntu/Debian）或 `google-noto-sans-cjk-fonts`（Fedora） |
 | 播放按钮无声音 / 媒体后端报错 | Qt Multimedia 在 Linux 用 **FFmpeg 后端**（Qt 6.5+ 默认）或 GStreamer；确认已安装 `libavcodec` 等运行库（通常 ffmpeg 包已带）。无声时可先运行 `echolrc transcribe` 验证音频本身；播放仅影响试听，不影响识别 |
 | NVIDIA 私有驱动下窗口黑屏/闪烁 | 新版驱动（555+）支持 Wayland 显式同步；旧驱动可设置 `QT_WAYLAND_DISABLE_WINDOWDECORATION=0` 或直接 `ECHOLRC_QT_PLATFORM=xcb` 走 XWayland |
-| 启动后立即退出、终端无输出 | 用终端运行看 stderr；确认 Qt 6.5+（`qmake6 -query QT_VERSION` 或查 `Qt6CoreConfigVersion.cmake`）。Qt 6.2 上会因使用 6.5 API（`QStyleHints::colorScheme()`）而编译失败——本工程要求 Qt 6.5+ |
+| 启动后立即退出、终端无输出 | 用终端运行看 stderr；确认 Qt ≥ 6.4（`qmake6 -query QT_VERSION` 或查 `Qt6CoreConfigVersion.cmake`）。Qt 6.2 版本过低会找不到 Qt6 包——本工程要求 Qt 6.4+ |
 
 ## 6. 打包成 deb / rpm（可选）
 
@@ -188,10 +205,19 @@ bash scripts/linux/build_gui.sh
 
 `qtmultimedia` 默认随源码一起构建。
 
+## 7.5 已验证记录（GitHub Actions，Ubuntu 24.04）
+
+- 运行：`51035572038`（main `9208e39`）Linux job 全部步骤 success。
+- 实际编译命令：`cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DECHOLRC_BUILD_GUI=ON -DECHOLRC_BUILD_TESTS=ON` + `cmake --build build-linux --target echolrc-cli echolrc-gui echolrc-tests -j`。
+- 依赖：`qt6-base-dev qt6-multimedia-dev qt6-wayland libgl1-mesa-dev libxkbcommon-dev fonts-noto-cjk`（Ubuntu 24.04：Qt 6.4.2）。
+- 冒烟结果：`echolrc-gui` 4,412,736 字节 ELF x86-64；`ldd` 找到 `libQt6Widgets/libQt6Multimedia/libQt6Gui/libQt6Core/libQt6Network/libQt6DBus`；`--version` 输出 `EchoLRC 0.4.0`；离屏截图两张（深色中文 221,346 B；浅色英文 186,523 B，均 1420×880）已保存于 `docs/screenshots/`。
+- `QT_QPA_PLATFORM=wayland` 冒烟：Qt 平台插件列表含 `wayland`、`wayland-egl`（插件已正确安装并被 Qt 发现）；因 CI runner 无 Wayland 合成器（无 `WAYLAND_DISPLAY`），`Failed to create wl_display` 为预期。**真实合成器会话未验证**。
+- 音频试听在 CI offscreen 下没有 PulseAudio（日志 `pa_context_connect() failed`），不影响启动与界面渲染；本机真声卡试听未由 CI 覆盖。
+
 ## 8. 自检清单
 
 - [ ] `cmake --version` ≥ 3.21；`ninja --version` 可用
-- [ ] `qt6-base-dev`（含 Widgets）与 `qt6-multimedia-dev` / `qt6-qtmultimedia-devel` 均已安装，Qt 版本 ≥ 6.5
+- [ ] `qt6-base-dev`（含 Widgets）与 `qt6-multimedia-dev` / `qt6-qtmultimedia-devel` 均已安装，Qt 版本 ≥ 6.4（Wayland 还需 `qt6-wayland`）
 - [ ] `ffmpeg -version` 正常
 - [ ] 至少一个模型存在（内置 tiny 或导入的 ggml/sherpa/faster-whisper 模型）
 - [ ] `QT_QPA_PLATFORM=wayland`（原生）或默认会话下启动成功，应用图标/窗口归组正确

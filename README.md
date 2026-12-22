@@ -84,9 +84,10 @@ local resources (user models, audio files, output files)
 | Windows x64 | Windows 10/11 | `EchoLRC-0.4.0-win64-setup.exe` (NSIS; GUI, CLI, tiny model, FFmpeg), portable `dist-win/EchoLRC/` |
 | Linux x64 | glibc ≥ 2.28 | `echolrc_0.4.0_amd64.deb`, `echolrc-0.4.0-1.x86_64.rpm` (CLI) |
 | Linux ARM64 | glibc ≥ 2.28 | `echolrc_0.4.0_arm64.deb`, `echolrc-0.4.0-1.aarch64.rpm` (CLI) |
-| Android arm64-v8a | Android 8.0 (API 26)+, target API 36 | `EchoLRC-0.4.0-arm64-v8a-debug.apk` (sideload, debug signed) |
+| Android arm64-v8a | Android 8.0 (API 26)+, target API 36 | `EchoLRC-0.4.0-arm64-v8a-release.apk` (sideload, release signed) |
+| Linux x64 desktop GUI | Ubuntu 24.04+ / glibc 2.39 / Qt 6.4+ | `EchoLRC-0.4.0-linux-x64-gui` (4.4 MB ELF built by GitHub Actions; see `docs/LINUX_GUI_BUILD.md`, Chinese only) |
 
-Linux desktop GUI source lives in `src/gui/` and uses the same Qt6 Widgets code as Windows; build it on Linux with a Qt 6.5+ toolchain. Only the Windows GUI build and the cross-compiled Linux CLIs have been exercised on the build machine.
+Linux desktop GUI shares `src/gui/` Qt6 Widgets code with Windows and is now built by GitHub Actions on Ubuntu 24.04 (Qt 6.4.2 + Qt Multimedia + Wayland plugins, run 51035572038): `--version`, ELF/Qt dependency check and offscreen dark/light × zh/en screenshots all pass. Real Wayland compositor sessions are still untested; build/run notes (Chinese only) are in `docs/LINUX_GUI_BUILD.md`.
 
 ## Install and quick start
 
@@ -317,7 +318,7 @@ Not done / not exercised:
 - Android on a real device/emulator (the host has an x86_64 AVD image but `avdmanager` rejected the bundled JDK and the app is arm64-only).
 - Real sherpa-onnx on Linux/Android and faster-whisper on Linux (runtimes are bundled and archives checked, but no Linux/Android real-machine run was possible in this environment).
 - Vocal separation runtime (hook/config only).
-- Linux GUI build/run.
+- Real Wayland compositor session behaviour (decorations/input method/fractional scaling) and audio playback of the Linux GUI; CI covers compile, startup, offscreen rendering.
 
 ## Packaging and releases
 
@@ -359,7 +360,7 @@ Not done / not exercised:
 - 5-minute chunking currently has no overlap; long-audio accuracy relies on whisper.cpp's per-chunk timestamps plus global offset.
 - GPU: `--gpu` needs a GPU-enabled ggml build (`ECHOLRC_WITH_VULKAN=ON` or CUDA toolchain); CUDA is not validated here.
 - Vocal separation and hot-word dictionaries are hooks/config (`separationCommand`, `--prompt`) rather than complete features.
-- Linux deliverables are CLI-only for now; the Qt GUI should build on Linux but hasn't been validated.
+- Linux deb/rpm packages still contain the CLI only; the Qt GUI ships as the standalone ELF `EchoLRC-0.4.0-linux-x64-gui` (built by CI, requires system Qt 6.4+).
 - Windows bundled FFmpeg is a GPL shared build (from BtbN); replace it with your own LGPL build if needed.
 - Android build is debug-signed and debuggable; use a release keystore before distributing.
 - Fixed before release: the whisper abort callback mistakenly tested `std::function::operator bool` instead of calling the callback, which made all GUI/batch queues fail with `-6`; `whisper_full`'s `detect_language` is detect-only and must stay `false` for normal auto language handling; deb `postinst` must use LF and the `echolrc` symlink must be package-relative. Details: [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).
