@@ -55,6 +55,7 @@ public final class ModelStore {
         public String name;
         public String tier;
         public String note;
+        public String engine = "whisper.cpp";
         public long bytes;
 
         public ModelEntry(File file) {
@@ -79,11 +80,38 @@ public final class ModelStore {
                 note = "tiny：内置默认模型，速度最快，适合快速预览。";
             } else if (lower.endsWith(".onnx")) {
                 tier = "中文专属 / 其他";
-                note = "ONNX 模型（如 SenseVoice / Paraformer）；Android 当前内置 whisper.cpp 引擎，ONNX 模型需扩展引擎支持。";
+                note = "ONNX 模型（如 SenseVoice / Paraformer）；请通过 Release 模型包 ZIP 导入完整模型目录。";
             } else {
                 tier = "其他";
                 note = "未识别的模型文件，请确认是 ggml-*.bin 格式（whisper.cpp）。";
             }
+        }
+
+        public ModelEntry(File dir, boolean directoryModel) {
+            this.file = dir;
+            this.name = dir.getName();
+            this.bytes = dirSize(dir);
+            String lower = name.toLowerCase();
+            if (directoryModel && new File(dir, "model.bin").isFile()) {
+                engine = "faster-whisper";
+                tier = lower.contains("large") ? "高精度级（桌面）" : "均衡级";
+                note = "faster-whisper CTranslate2 模型目录（仅 Windows/Linux 桌面端支持）。";
+            } else if (directoryModel) {
+                engine = "sherpa-onnx";
+                tier = (lower.contains("sense") || lower.contains("paraformer")) ? "中文专属" : "均衡级";
+                note = "sherpa-onnx 内置引擎模型目录（SenseVoice / Paraformer / Whisper ONNX），完全离线。";
+            } else {
+                tier = "其他";
+                note = "模型目录。";
+            }
+        }
+
+        static long dirSize(File dir) {
+            long total = 0;
+            File[] files = dir.listFiles();
+            if (files == null) return 0;
+            for (File f : files) total += f.isDirectory() ? dirSize(f) : f.length();
+            return total;
         }
     }
 
@@ -91,14 +119,32 @@ public final class ModelStore {
         List<ModelEntry> out = new ArrayList<>();
         File[] files = modelsDir(context).listFiles();
         if (files == null) return out;
+        collect(modelsDir(context), out, 0);
+        return out;
+    }
+
+    private static void collect(File dir, List<ModelEntry> out, int depth) {
+        File[] files = dir.listFiles();
+        if (files == null || depth > 3) return;
         for (File f : files) {
+            if (f.isDirectory()) {
+                boolean dirModel = new File(f, "model.bin").isFile() || new File(f, "tokens.txt").isFile()
+                        || new File(f, "base-encoder.onnx").isFile() || new File(f, "base-encoder.int8.onnx").isFile();
+                if (dirModel) {
+                    out.add(new ModelEntry(f, true));
+                } else {
+                    collect(f, out, depth + 1);
+                }
+                continue;
+            }
             if (!f.isFile()) continue;
             String lower = f.getName().toLowerCase();
+            if (lower.equals("config.json") || lower.equals("tokenizer.json") || lower.equals("vocabulary.txt")
+                    || lower.equals("preprocessor_config.json") || lower.equals("tokens.txt") || lower.endsWith("-tokens.txt")) continue;
             if (lower.endsWith(".bin") || lower.endsWith(".gguf") || lower.endsWith(".onnx")) {
                 out.add(new ModelEntry(f));
             }
         }
-        return out;
     }
 
     /** 将外部文件（经 SAF 打开后复制到私有目录的临时文件）导入模型目录。 */

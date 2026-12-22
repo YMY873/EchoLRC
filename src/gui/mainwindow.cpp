@@ -1,4 +1,4 @@
-﻿// EchoLRC 桌面端主窗口实现
+// EchoLRC 桌面端主窗口实现
 #include "mainwindow.h"
 
 #include "timelineview.h"
@@ -36,6 +36,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QProgressBar>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -52,8 +53,10 @@
 #include <QWhatsThis>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
+#include <vector>
 
 using namespace echolrc;
 namespace fs = std::filesystem;
@@ -211,6 +214,7 @@ void MainWindow::buildMenu() {
     file->addAction(QStringLiteral("导入 LRC 继续校对…"), this, &MainWindow::onLoadLrc);
     file->addSeparator();
     file->addAction(QStringLiteral("从本地导入模型…"), this, &MainWindow::onImportModel);
+    file->addAction(QStringLiteral("导入解压后的模型文件夹…"), this, &MainWindow::onImportModelFolder);
     file->addAction(QStringLiteral("导出当前结果到文件夹…"), this, &MainWindow::onExportToDir);
     file->addAction(QStringLiteral("重新导出当前文件…"), this, &MainWindow::onExportFile);
     file->addSeparator();
@@ -596,16 +600,16 @@ void MainWindow::refreshModels() {
     const std::string previous = modelCombo_->currentData().toString().toStdString();
     modelCombo_->blockSignals(true);
     modelCombo_->clear();
-    auto models = scanModels(dir);
+    auto models = scanModelLibraries(defaultBundledModelsDir());
     for (const auto &m : models) {
-        const QString label = QString::fromStdString(m.fileName + "  ·  " + tierLabel(m.tier) + "  ·  " +
+        const QString label = QString::fromStdString(m.fileName + "  ·  " + m.family + "  ·  " + tierLabel(m.tier) + "  ·  " +
                                                        QString::number(m.bytes / 1024.0 / 1024.0, 'f', 0).toStdString() + " MB");
         modelCombo_->addItem(label, QString::fromStdString(m.path));
         if (static_cast<int>(m.path.size()) > 0)
             modelCombo_->setItemData(modelCombo_->count() - 1, QString::fromStdString(m.note), Qt::ToolTipRole);
     }
     if (models.empty()) {
-        modelCombo_->addItem(QStringLiteral("（模型目录为空，请点击“导入模型…”）"), QString());
+        modelCombo_->addItem(QStringLiteral("（模型库为空，请点击“导入模型…”选择本地 ggml 模型或 Release 模型包 ZIP）"), QString());
     }
     int idx = modelCombo_->findData(QString::fromStdString(previous));
     if (idx < 0 && modelCombo_->count() > 0) idx = 0;
@@ -617,10 +621,75 @@ std::string MainWindow::defaultModelPath() const { return modelCombo_->currentDa
 
 Engine MainWindow::selectedEngine() const { return parseEngine(engineCombo_->currentData().toString().toStdString()); }
 
+// 根据当前引擎自动匹配合适的本地模型；没有则返回空串
+QString MainWindow::defaultModelForEngine(Engine eng) const {
+    std::error_code ec;
+    if (eng == Engine::WhisperCpp) {
+        for (int i = 0; i < modelCombo_->count(); ++i) {
+            const std::string p = modelCombo_->itemData(i).toString().toStdString();
+            std::string l = p;
+            std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (l.find("ggml-") != std::string::npos && l.find("tiny") != std::string::npos && l.size() > 4 && l.substr(l.size() - 4) == ".bin")
+                return QString::fromStdString(p);
+        }
+        for (int i = 0; i < modelCombo_->count(); ++i) {
+            const std::string p = modelCombo_->itemData(i).toString().toStdString();
+            std::string l = p;
+            std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (l.find("ggml-") != std::string::npos && l.size() > 4 && l.substr(l.size() - 4) == ".bin") return QString::fromStdString(p);
+        }
+        return {};
+    }
+    const QString family = eng == Engine::SherpaOnnx ? QStringLiteral("sherpa-onnx") : QStringLiteral("faster-whisper");
+    QString best;
+    for (int i = 0; i < modelCombo_->count(); ++i) {
+        const std::string p = modelCombo_->itemData(i).toString().toStdString();
+        if (p.empty()) continue;
+        std::string l = p;
+        std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const fs::path fp = fs::u8path(p);
+        if (!fs::is_directory(fp, ec)) continue;
+        if (eng == Engine::SherpaOnnx) {
+            if (!fs::exists(fp / "tokens.txt", ec) && !fs::exists(fp / "base-encoder.onnx", ec) && !fs::exists(fp / "base-encoder.int8.onnx", ec)) continue;
+            if (best.isEmpty() || l.find("sense") != std::string::npos) best = QString::fromStdString(p);
+        } else if (fs::exists(fp / "model.bin", ec)) {
+            if (best.isEmpty() || l.find("base") != std::string::npos) best = QString::fromStdString(p);
+        }
+    }
+    return best;
+}
+
 void MainWindow::onEngineChanged() {
     Engine eng = selectedEngine();
     QString hint;
-    bool whisper = eng == Engine::WhisperCpp;
+    // 切换到与当前模型不匹配的引擎时，自动选择该引擎可用的内置/已导入模型
+    {
+        const std::string cur = defaultModelPath();
+        bool compatible = false;
+        std::error_code ec;
+        const fs::path cp = fs::u8path(cur);
+        if (!cur.empty()) {
+            if (eng == Engine::WhisperCpp) {
+                std::string l = cur;
+                std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                compatible = fs::is_regular_file(cp, ec) && l.find("ggml-") != std::string::npos;
+            } else if (eng == Engine::SherpaOnnx) {
+                compatible = fs::is_directory(cp, ec) && (fs::is_regular_file(cp / "tokens.txt", ec) ||
+                             fs::is_regular_file(cp / "base-encoder.onnx", ec) || fs::is_regular_file(cp / "base-encoder.int8.onnx", ec));
+            } else {
+                compatible = fs::is_directory(cp, ec) && fs::is_regular_file(cp / "model.bin", ec);
+            }
+        }
+        if (!compatible) {
+            const QString autoPath = defaultModelForEngine(eng);
+            const int idx = autoPath.isEmpty() ? -1 : modelCombo_->findData(autoPath);
+            if (idx >= 0) {
+                modelCombo_->blockSignals(true);
+                modelCombo_->setCurrentIndex(idx);
+                modelCombo_->blockSignals(false);
+            }
+        }
+    }
     modelCombo_->setEnabled(true);
     for (const auto &e : listEngines()) {
         if (e.id == engineId(eng)) {
@@ -632,8 +701,8 @@ void MainWindow::onEngineChanged() {
     auto rec = recommendForDevice();
     recommendLabel_->setText(QString::fromStdString(rec.tierHint));
     // 若模型名不在所选引擎的推荐范围，仅给出提示，不强制切换
-    if (whisper && defaultModelPath().empty()) {
-        recommendLabel_->setText(recommendLabel_->text() + QStringLiteral("  （尚未选择 whisper.cpp 模型）"));
+    if (defaultModelPath().empty()) {
+        recommendLabel_->setText(recommendLabel_->text() + QStringLiteral("  （当前引擎没有可用模型：请点击“导入模型…”导入本地模型或 Release 模型包 ZIP）"));
     }
     syncOptionsToQueue();
 }
@@ -740,26 +809,127 @@ void MainWindow::onRemoveTask() {
 }
 
 void MainWindow::onImportModel() {
-    QFileDialog dlg(this, QStringLiteral("选择本地模型文件"), QDir::homePath(),
-                    QStringLiteral("模型文件 (*.bin *.onnx *.gguf);;所有文件 (*)"));
+    QFileDialog dlg(this, QStringLiteral("选择本地模型 / Release 模型包"), QDir::homePath(),
+                    QStringLiteral("模型 / 模型包 (*.zip *.bin *.onnx *.gguf);;模型包 ZIP (*.zip);;模型文件 (*.bin *.onnx *.gguf);;所有文件 (*)"));
     dlg.setFileMode(QFileDialog::ExistingFiles);
     if (dlg.exec() != QDialog::Accepted) return;
     const QStringList files = dlg.selectedFiles();
+    const QString targetDir = QString::fromStdString(echolrc::defaultUserModelsDir());
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    auto progress = new QProgressDialog(QStringLiteral("正在导入模型，请稍候…"), QString(), 0, 0, this);
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    progress->show();
+    QApplication::processEvents();
+    auto finishProgress = [&]() {
+        progress->close();
+        progress->deleteLater();
+        QApplication::restoreOverrideCursor();
+    };
+    int importedCount = 0;
+    QString lastZip;
     ModelInfo last;
     for (const QString &f : files) {
         std::string err;
-        if (!importModel(QFile::encodeName(f).toStdString(), modelsDir(), &last, &err)) {
+        const QString lower = f.toLower();
+        if (lower.endsWith(QStringLiteral(".zip"))) {
+            // Release 模型包：一键解压到用户可写模型库（%LOCALAPPDATA%\EchoLRC\models 等），不覆盖已有模型
+            std::vector<ModelInfo> imported;
+            const bool ok = importModelPack(QFile::encodeName(f).toStdString(), targetDir.toStdString(), &imported, &err);
+            finishProgress();
+            if (!ok) {
+                QMessageBox::warning(this, QStringLiteral("导入模型包失败"), QString::fromStdString(err));
+                return;
+            }
+            importedCount += static_cast<int>(imported.size());
+            lastZip = f;
+        } else if (!importModel(QFile::encodeName(f).toStdString(), targetDir.toStdString(), &last, &err)) {
+            finishProgress();
             QMessageBox::warning(this, QStringLiteral("导入模型失败"), QString::fromStdString(err));
             return;
         }
     }
+    if (importedCount == 0 && lastZip.isEmpty()) finishProgress();
     refreshModels();
-    if (last.fileName.size() > 0) {
+    // 导入后自动选中最匹配的模型
+    if (!lastZip.isEmpty()) {
+        const QString autoPath = defaultModelForEngine(selectedEngine());
+        const int idx = autoPath.isEmpty() ? -1 : modelCombo_->findData(autoPath);
+        if (idx >= 0) modelCombo_->setCurrentIndex(idx);
+        onEngineChanged();
+        QMessageBox::information(this, QStringLiteral("模型包已导入"),
+                                 QString::fromStdString("已解压到本地模型库：\n" + targetDir.toStdString() +
+                                                        "\n\n共识别到 " + std::to_string(importedCount) +
+                                                        " 个模型条目，已自动选择适合当前引擎的模型。\n之后可完全离线使用，无需再导入。"));
+    } else if (last.fileName.size() > 0) {
         QMessageBox::information(this, QStringLiteral("模型已导入"),
                                  QString::fromStdString("已导入 " + last.fileName + "\n分级：" + tierLabel(last.tier) + "（" +
                                                         tierLabelEn(last.tier) + "）\n" + last.note +
                                                         "\n\n模型仅保存在本地目录，程序不会联网。"));
     }
+}
+
+// 直接下载的上游原始格式（faster-whisper 多文件目录、sherpa-onnx 解压后的模型目录）一键导入。
+// 按目录内容放置到用户模型库（faster-whisper/<名> 或 sherpa/<名>），已有同名目录则跳过，不覆盖。
+void MainWindow::onImportModelFolder() {
+    const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("选择解压/下载后的模型文件夹（含 model.bin 或 tokens.txt / *-encoder.onnx）"), QDir::homePath());
+    if (dir.isEmpty()) return;
+    const QFileInfo fi(dir);
+    const QString srcName = fi.fileName();
+    const QString targetRoot = QString::fromStdString(echolrc::defaultUserModelsDir());
+    std::error_code ec;
+    const fs::path src = fs::u8path(QFile::encodeName(dir).toStdString());
+    const bool isFaster = fs::is_regular_file(src / "model.bin", ec);
+    const bool isSherpa = fs::is_regular_file(src / "tokens.txt", ec) || fs::exists(src / "base-encoder.onnx", ec) ||
+                          fs::exists(src / "base-encoder.int8.onnx", ec);
+    const bool isWhisperDir = fs::exists(src / "ggml-tiny-q5_1.bin", ec) || fs::exists(src / "ggml-tiny.bin", ec) || fs::exists(src / "ggml-base.bin", ec);
+    fs::path base = fs::u8path(QFile::encodeName(targetRoot).toStdString());
+    fs::path target;
+    if (isFaster) target = base / "faster-whisper" / srcName.toStdString();
+    else if (isSherpa) target = base / "sherpa" / srcName.toStdString();
+    else if (isWhisperDir) target = base;  // 散落的 ggml 文件直接落入模型库根
+    else {
+        QMessageBox::warning(this, QStringLiteral("无法识别的模型文件夹"),
+                             QStringLiteral("该文件夹既不含 faster-whisper 的 model.bin，也不含 sherpa-onnx 的 tokens.txt / *-encoder.onnx 或 ggml-*.bin。\n请选择正确的模型目录。"));
+        return;
+    }
+    if (isWhisperDir) {
+        // 该目录可能包含多个 ggml-*.bin，逐个导入（同名不覆盖）
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        for (const auto &p : {"ggml-tiny-q5_1.bin", "ggml-tiny.bin", "ggml-base.bin", "ggml-small.bin", "ggml-medium.bin", "ggml-large-v3-turbo-q5_0.bin", "ggml-large-v2.bin", "ggml-large-v3.bin"}) {
+            std::error_code e2;
+            fs::path f = src / p;
+            if (!fs::is_regular_file(f, e2)) continue;
+            fs::path dst = base / f.filename();
+            if (!fs::exists(dst, e2)) fs::copy_file(f, dst, e2);
+        }
+        QApplication::restoreOverrideCursor();
+    } else {
+        if (fs::exists(target, ec)) {
+            QMessageBox::information(this, QStringLiteral("模型已存在"),
+                                     QString::fromStdString("目标目录已存在，无需重复导入：\n" + target.u8string() +
+                                                            "\n\n若需更新，请先在资源管理器中删除该目录后重试。"));
+            return;
+        }
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        fs::create_directories(target.parent_path(), ec);
+        fs::copy(src, target, fs::copy_options::recursive, ec);
+        QApplication::restoreOverrideCursor();
+        if (ec) {
+            QMessageBox::warning(this, QStringLiteral("导入模型文件夹失败"), QString::fromStdString(ec.message()));
+            return;
+        }
+    }
+    refreshModels();
+    if (!isWhisperDir) {
+        const QString autoPath = defaultModelForEngine(selectedEngine());
+        const int idx = autoPath.isEmpty() ? -1 : modelCombo_->findData(autoPath);
+        if (idx >= 0) modelCombo_->setCurrentIndex(idx);
+        onEngineChanged();
+    }
+    QMessageBox::information(this, QStringLiteral("模型文件夹已导入"),
+                             QString::fromStdString("已导入到用户模型库：\n" + targetRoot.toStdString() + "\n\n可立即在本地模型下拉框中选择使用。"));
 }
 
 uint64_t MainWindow::selectedTaskId() const {

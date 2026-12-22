@@ -1,5 +1,7 @@
 # ASR 引擎接入协议（sherpa-onnx / faster-whisper / WhisperX）
 
+> **v0.4.0 更新**：EchoLRC 现已**内置全部引擎与运行时**：`whisper.cpp`（静态链接）、`sherpa-onnx`（C API 动态库，Windows/Linux/Android）、`faster-whisper`（嵌入式 Python 3.12 + CTranslate2，Windows/Linux）。下文的外部进程协议保留为**可选覆盖**：仅当用户显式设置 `ECHOLRC_SHERPA_CMD` / `ECHOLRC_FASTER_WHISPER_CMD` 时生效。大型模型从官方直链下载后一键导入（见 [MODEL_DOWNLOADS.md](MODEL_DOWNLOADS.md)），安装包不内置大模型权重。
+
 EchoLRC 内置 **whisper.cpp** 真实推理。其它引擎通过「本地外部进程适配器」接入：核心库不链接这些推理框架的 SDK，也不下载任何二进制或模型。
 
 ## 1. 工作方式

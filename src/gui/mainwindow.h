@@ -43,6 +43,7 @@ private slots:
     void onPauseResume();
     void onClear();
     void onImportModel();
+    void onImportModelFolder();
     void onRemoveTask();
     void onSegmentCellChanged(int row, int column);
     void onSegmentSelectionChanged();
@@ -78,6 +79,7 @@ private:
     uint64_t selectedTaskId() const;
     std::string modelsDir() const;
     std::string defaultModelPath() const;
+    QString defaultModelForEngine(echolrc::Engine eng) const;
     echolrc::Engine selectedEngine() const;
 
     echolrc::TaskQueue queue_;

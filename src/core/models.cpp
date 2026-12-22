@@ -6,13 +6,37 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace echolrc {
 
 namespace fs = std::filesystem;
 using nlohmann::json;
+
+namespace {
+std::string modelsExeDir() {
+#ifdef _WIN32
+    std::vector<wchar_t> buf(32768);
+    DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+    if (n > 0 && n < buf.size()) return fs::path(std::wstring(buf.data(), n)).parent_path().u8string();
+#else
+    std::error_code ec;
+    const fs::path self = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec) return self.parent_path().u8string();
+#endif
+    return fs::current_path().u8string();
+}
+}  // namespace
 
 Engine parseEngine(const std::string &id, bool *ok) {
     std::string s = id;
@@ -50,26 +74,43 @@ std::vector<EngineInfo> listEngines() {
     {
         EngineInfo e;
         e.id = "sherpa-onnx";
-        e.name = "sherpa-onnx（中文增强 · 扩展适配器）";
-        e.description = "Apache-2.0/MIT，面向 SenseVoiceSmall、Paraformer 等中文模型。当前版本通过本地外部推理进程适配，需用户提供可执行命令与模型。";
-        const char *cmd = std::getenv("ECHOLRC_SHERPA_CMD");
-        e.available = cmd && *cmd;
-        e.unavailableReason = e.available ? "" : "未配置本地 sherpa-onnx 推理程序（环境变量 ECHOLRC_SHERPA_CMD），不会联网下载。";
+        e.name = "sherpa-onnx（内置 · 中文增强）";
+        e.description = "Apache-2.0/MIT，内置 sherpa-onnx 离线推理（动态加载 C API），支持 SenseVoiceSmall、Paraformer 与 Whisper ONNX 模型；Windows / Linux / Android 通用。";
+        e.available = true;
+        e.unavailableReason = "";
         list.push_back(e);
     }
     {
         EngineInfo e;
         e.id = "faster-whisper";
-        e.name = "faster-whisper / WhisperX（高精度桌面 · 扩展适配器）";
-        e.description = "仅 Windows / Linux + NVIDIA GPU，依赖用户本地 Python 环境；通过本地外部进程适配，Android 不可用。";
+        e.name = "faster-whisper / WhisperX（高精度桌面 · 内置运行环境适配器）";
+        e.description = "仅 Windows / Linux，CPU int8 或 GPU；安装包内置嵌入式 Python 3.12 运行环境与 faster-whisper/CTranslate2 适配器（Windows），Linux 可使用系统 Python。Android 不可用。";
 #ifdef __ANDROID__
         e.desktopOnly = true;
         e.available = false;
         e.unavailableReason = "Android 端不提供 faster-whisper / WhisperX。";
 #else
         const char *cmd = std::getenv("ECHOLRC_FASTER_WHISPER_CMD");
-        e.available = cmd && *cmd;
-        e.unavailableReason = e.available ? "" : "未配置本地 faster-whisper 程序（环境变量 ECHOLRC_FASTER_WHISPER_CMD），不会联网下载。";
+        bool fwAvailable = cmd && *cmd;
+#ifdef _WIN32
+        if (!fwAvailable) {
+            std::error_code fec;
+            const fs::path b = fs::u8path(modelsExeDir());
+            // 安装包内嵌的 Python 3.12 + faster-whisper/CTranslate2 依赖 + 适配器
+            if (fs::is_regular_file(b / "engines" / "python" / "python.exe", fec) &&
+                fs::is_regular_file(b / "engines" / "adapters" / "faster_whisper_adapter.py", fec) &&
+                fs::is_directory(b / "engines" / "python" / "Lib" / "site-packages" / "faster_whisper", fec))
+                fwAvailable = true;
+        }
+#else
+        if (!fwAvailable) {
+            std::error_code fec;
+            if (fs::is_regular_file("/usr/share/echolrc/engines/adapters/faster_whisper_adapter.py", fec))
+                fwAvailable = true;
+        }
+#endif
+        e.available = fwAvailable;
+        e.unavailableReason = fwAvailable ? "" : "未找到内置 faster-whisper 运行环境（或设置 ECHOLRC_FASTER_WHISPER_CMD），不会联网下载。";
 #endif
         list.push_back(e);
     }
@@ -89,6 +130,52 @@ ModelInfo classifyModel(const std::string &path) {
     std::string combined = parentName + "/" + name;
     std::transform(combined.begin(), combined.end(), combined.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
+    // 目录型模型（sherpa-onnx / faster-whisper）：以目录为单元，family 由目录内容与命名决定
+    if (fs::is_directory(p, ec)) {
+        const bool isFaster = fs::is_regular_file(p / "model.bin", ec);
+        if (isFaster) {
+            info.family = "faster-whisper";
+            info.fileName = p.filename().u8string();
+            if (combined.find("large-v3-turbo") != std::string::npos) {
+                info.tier = "high";
+                info.note = "faster-whisper large-v3-turbo（CTranslate2 · CPU int8 约 6GB+ 内存），桌面高配设备推荐。";
+                info.mobileFriendly = false;
+            } else if (combined.find("large") != std::string::npos) {
+                info.tier = "high";
+                info.note = "faster-whisper large 系列（CTranslate2），桌面高配设备专用。";
+                info.mobileFriendly = false;
+            } else if (combined.find("medium") != std::string::npos) {
+                info.tier = "balanced";
+                info.note = "faster-whisper medium（CTranslate2），均衡识别。";
+            } else {
+                info.tier = "light";
+                info.note = "faster-whisper（CTranslate2）本地模型目录。";
+            }
+            info.bytes = static_cast<long long>(fs::file_size(p / "model.bin", ec));
+            return info;
+        }
+        const bool hasArk = fs::is_regular_file(p / "tokens.txt", ec);
+        const bool hasWhisperOnnx = fs::exists(p / "base-encoder.onnx", ec) || fs::exists(p / "base-encoder.int8.onnx", ec);
+        if (hasArk || hasWhisperOnnx) {
+            info.family = "sherpa-onnx";
+            info.fileName = p.filename().u8string();
+            info.tier = (combined.find("sense") != std::string::npos || combined.find("paraformer") != std::string::npos) ? "chinese" : "balanced";
+            if (combined.find("paraformer") != std::string::npos) {
+                info.note = "sherpa-onnx Paraformer 中文模型（内置引擎）。";
+            } else if (combined.find("sense") != std::string::npos) {
+                info.note = "sherpa-onnx SenseVoice 多语种中文增强模型（内置引擎），含标点与 ITN。";
+            } else {
+                info.note = "sherpa-onnx Whisper ONNX 模型（内置引擎），适合英文/多语种。";
+            }
+            info.mobileFriendly = true;
+            info.bytes = 0;
+            for (const auto &entry : fs::directory_iterator(p, ec)) {
+                if (entry.is_regular_file(ec)) info.bytes += static_cast<long long>(fs::file_size(entry.path(), ec));
+            }
+            return info;
+        }
+    }
+
     if (combined.find("sensevoice") != std::string::npos || combined.find("sense-voice") != std::string::npos || combined.find("paraformer") != std::string::npos) {
         info.family = "sherpa-onnx";
         info.tier = "chinese";
@@ -99,7 +186,7 @@ ModelInfo classifyModel(const std::string &path) {
     if (name.find(".onnx") != std::string::npos) {
         info.family = "sherpa-onnx";
         info.tier = "balanced";
-        info.note = "ONNX 模型，用于 sherpa-onnx 扩展适配器。";
+        info.note = "ONNX 模型，可由内置 sherpa-onnx 引擎加载。";
         return info;
     }
     if (name.find("large") != std::string::npos) {
@@ -157,21 +244,138 @@ std::vector<ModelInfo> scanModels(const std::string &directory) {
     std::error_code ec;
     fs::path dir(fs::u8path(directory));
     if (!fs::exists(dir, ec)) return out;
-    for (const auto &entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
-        if (ec) break;
-        if (!entry.is_regular_file(ec)) continue;
-        std::string name = entry.path().filename().u8string();
-        std::string lower = name;
-        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (lower.size() >= 4 && (lower.substr(lower.size() - 4) == ".bin" || lower.substr(lower.size() - 4) == ".onnx" ||
-                                  lower.substr(lower.size() - 5) == ".gguf")) {
-            if (lower.find("tokenizer") != std::string::npos || lower.find("tokens.txt") != std::string::npos) continue;
-            out.push_back(classifyModel(entry.path().u8string()));
+    // 看起来是模型目录本身（含 tokens.txt / model.bin）时，直接以该目录作为模型条目
+    {
+        const bool dirModel = fs::is_regular_file(dir / "model.bin", ec) || fs::is_regular_file(dir / "tokens.txt", ec);
+        if (dirModel) {
+            out.push_back(classifyModel(dir.u8string()));
+            return out;
+        }
+    }
+    auto isDirModel = [&](const fs::path &q) {
+        return fs::is_regular_file(q / "model.bin", ec) || fs::is_regular_file(q / "tokens.txt", ec) ||
+               fs::is_regular_file(q / "base-encoder.onnx", ec) || fs::is_regular_file(q / "base-encoder.int8.onnx", ec);
+    };
+    // 深度优先遍历至多 4 层，识别模型目录（sherpa-onnx / faster-whisper）与散落的 ggml/onnx 文件
+    std::vector<std::pair<fs::path, int>> pending;
+    pending.push_back({dir, 0});
+    while (!pending.empty()) {
+        const auto cur = pending.back();
+        pending.pop_back();
+        const fs::path &curDir = cur.first;
+        if (cur.second > 0 && isDirModel(curDir)) {
+            out.push_back(classifyModel(curDir.u8string()));
+            continue;
+        }
+        if (cur.second >= 4) continue;
+        for (const auto &entry : fs::directory_iterator(curDir, fs::directory_options::skip_permission_denied, ec)) {
+            if (ec) break;
+            if (entry.is_directory(ec)) {
+                pending.push_back({entry.path(), cur.second + 1});
+                continue;
+            }
+            if (!entry.is_regular_file(ec)) continue;
+            std::string name = entry.path().filename().u8string();
+            std::string lower = name;
+            std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (lower.size() >= 4 && (lower.substr(lower.size() - 4) == ".bin" || lower.substr(lower.size() - 4) == ".onnx" ||
+                                      lower.substr(lower.size() - 5) == ".gguf")) {
+                if (lower.find("tokenizer") != std::string::npos || lower.find("tokens.txt") != std::string::npos) continue;
+                out.push_back(classifyModel(entry.path().u8string()));
+            }
         }
     }
     std::sort(out.begin(), out.end(), [](const ModelInfo &a, const ModelInfo &b) { return a.fileName < b.fileName; });
     return out;
 }
+
+namespace {
+std::string lowerAscii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+// 读取 ONNX 文件尾部（protobuf metadata 位于文件末尾附近）判断 sherpa-onnx 模型类型
+std::string sniffSherpaOnnxKind(const fs::path &dir) {
+    std::error_code ec;
+    for (const auto &entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const std::string n = lowerAscii(entry.path().filename().u8string());
+        if (n.size() < 5 || n.substr(n.size() - 5) != ".onnx") continue;
+        if (n.find("encoder") != std::string::npos && n.find("base") != std::string::npos) return "whisper";
+        std::ifstream in(entry.path(), std::ios::binary | std::ios::ate);
+        const auto size = fs::file_size(entry.path(), ec);
+        if (!in || ec || size < 1024) continue;
+        in.seekg(size - std::min<long long>(size, 65536));
+        std::vector<char> tail(65536);
+        in.read(tail.data(), static_cast<std::streamsize>(tail.size()));
+        const std::string s(tail.data(), static_cast<std::size_t>(in.gcount()));
+        if (s.find("paraformer") != std::string::npos) return "paraformer";
+        if (s.find("sense_voice") != std::string::npos || s.find("SenseVoice") != std::string::npos) return "sense_voice";
+        return "sense_voice";
+    }
+    return {};
+}
+
+// 将导入源规范为 (被复制的源文件/目录, 目标完整路径)
+bool planModelImport(const fs::path &source, const fs::path &modelsRoot, fs::path *srcOut, fs::path *dstOut,
+                     std::string *error) {
+    std::error_code ec;
+    fs::path src = source;
+    bool dirSource = fs::is_directory(src, ec);
+    if (!dirSource) {
+        // 用户直接选中模型目录里的文件（如 model.bin、config.json、model.int8.onnx、tokens.txt）→ 导入整个模型目录
+        const fs::path parent = src.parent_path();
+        const std::string fn = lowerAscii(src.filename().u8string());
+        const bool inFaster = fs::is_regular_file(parent / "model.bin", ec) && fs::is_regular_file(parent / "config.json", ec);
+        const bool isFasterAux = fn == "model.bin" || fn == "config.json" || fn == "tokenizer.json" ||
+                                 fn == "vocabulary.txt" || fn == "vocabulary.json" || fn == "preprocessor_config.json";
+        const bool inSherpa = fs::is_regular_file(parent / "tokens.txt", ec) || fs::exists(parent / "base-encoder.onnx", ec) ||
+                              fs::exists(parent / "base-encoder.int8.onnx", ec);
+        const bool isSherpaAux = fn == "tokens.txt" || fn == "model.onnx" || fn == "model.int8.onnx" || fn == "tokens.json" ||
+                                 fn == "config.yaml" || fn == "am.mvn" || fn.find(".onnx") != std::string::npos;
+        if ((inFaster && isFasterAux) || (inSherpa && isSherpaAux) || (inSherpa && fn.find("tokens") != std::string::npos)) {
+            src = parent;
+            dirSource = true;
+        }
+    }
+    fs::path dst;
+    if (dirSource) {
+        src = src.lexically_normal();
+        const bool faster = fs::is_regular_file(src / "model.bin", ec) && fs::is_regular_file(src / "config.json", ec);
+        bool sherpa = fs::is_regular_file(src / "tokens.txt", ec) || fs::exists(src / "base-encoder.onnx", ec) ||
+                      fs::exists(src / "base-encoder.int8.onnx", ec) || fs::exists(src / "base-encoder.int8.onnx", ec);
+        if (!sherpa && !faster) {
+            for (const auto &entry : fs::directory_iterator(src, fs::directory_options::skip_permission_denied, ec)) {
+                const std::string fn = lowerAscii(entry.path().filename().u8string());
+                if (fn.size() > 12 && fn.compare(fn.size() - 12, 12, "-encoder.onnx") == 0) { sherpa = true; break; }
+            }
+        }
+        if (faster || sherpa) {
+            const std::string fam = faster ? "faster-whisper" : "sherpa";
+            std::string name = src.filename().u8string();
+            if (sherpa) {
+                const std::string low = lowerAscii(name);
+                const std::string kind = sniffSherpaOnnxKind(src);
+                if (kind == "whisper" || fs::exists(src / "base-encoder.onnx", ec) || fs::exists(src / "base-encoder.int8.onnx", ec)) name = "whisper-base";
+                else if (low.find("paraformer") != std::string::npos || kind == "paraformer") name = "paraformer-zh";
+                else if (low.find("sense") != std::string::npos || low.find("sensevoice") != std::string::npos || kind == "sense_voice") name = "sense-voice";
+                else if (low.find("whisper") != std::string::npos) name = "whisper-base";
+            }
+            dst = modelsRoot / fam / name;
+        } else {
+            dst = modelsRoot / src.filename();
+        }
+    } else {
+        dst = modelsRoot / src.filename();
+    }
+    *srcOut = src;
+    *dstOut = dst;
+    if (error) error->clear();
+    return true;
+}
+
+}  // namespace
 
 bool importModel(const std::string &sourcePath, const std::string &modelsDir, ModelInfo *imported, std::string *error) {
     std::error_code ec;
@@ -186,21 +390,40 @@ bool importModel(const std::string &sourcePath, const std::string &modelsDir, Mo
         if (error) *error = "无法创建模型目录: " + modelsDir;
         return false;
     }
-    fs::path dst = dstDir / src.filename();
+    fs::path planSrc, dst;
+    if (!planModelImport(src, dstDir, &planSrc, &dst, error)) return false;
+    src = planSrc;
+    const bool dirSource = fs::is_directory(src, ec);
     if (fs::equivalent(src, dst, ec)) {
-        // 已在模型库中
+        // 已在模型库中，无需复制
     } else {
         if (fs::exists(dst, ec)) {
-            // 同名不同内容：避免覆盖用户已有模型
-            std::string stem = src.stem().u8string();
-            std::string ext = src.extension().u8string();
-            int n = 1;
-            do {
-                dst = dstDir / (stem + "-" + std::to_string(n++) + ext);
-            } while (fs::exists(dst, ec));
+            if (dirSource) {
+                // 同一模型目录重复导入（如逐文件选中 model.bin 与 config.json）：关键文件同名同大小视为已导入，幂等返回
+                for (const char *key : {"model.bin", "tokens.txt", "model.int8.onnx", "model.onnx", "base-encoder.int8.onnx",
+                                        "base-encoder.onnx", "base-tokens.txt"}) {
+                    const fs::path a = src / key, b = dst / key;
+                    std::error_code sec;
+                    if (fs::is_regular_file(a, sec) && fs::is_regular_file(b, sec) &&
+                        fs::file_size(a, sec) == fs::file_size(b, sec) && !sec) {
+                        if (imported) *imported = classifyModel(dst.u8string());
+                        return true;
+                    }
+                }
+                const std::string base = dst.filename().u8string();
+                const fs::path parent = dst.parent_path();
+                int n = 1;
+                do { dst = parent / (base + "-" + std::to_string(n++)); } while (fs::exists(dst, ec));
+            } else {
+                const std::string stem = dst.stem().u8string();
+                const std::string ext = dst.extension().u8string();
+                const fs::path parent = dst.parent_path();
+                int n = 1;
+                do { dst = parent / (stem + "-" + std::to_string(n++) + ext); } while (fs::exists(dst, ec));
+            }
         }
-        if (fs::is_directory(src, ec)) {
-            // 递归复制目录（如 sherpa-onnx 模型目录）
+        if (dirSource) {
+            fs::create_directories(dst.parent_path(), ec);
             fs::copy(src, dst, fs::copy_options::recursive, ec);
         } else {
             fs::copy_file(src, dst, ec);

@@ -2,6 +2,7 @@
 #include "echolrc/echolrc.h"
 
 #include "transcribe_internal.h"
+#include "echolrc/sherpa_engine.h"
 
 #include <algorithm>
 #include <chrono>
@@ -256,6 +257,16 @@ TranscribeResult transcribePrepared(const PreparedAudio &prep, const TranscribeO
                 allSegments.push_back(seg);
             }
         }
+    } else if (engineType == Engine::SherpaOnnx) {
+        result.chunkCount = 1;
+        TranscribeResult partial = runSherpaEngine(prep.wavPath, options.modelPath, options, progress, cancel);
+        if (!partial.ok) {
+            result.error = partial.error;
+            result.cancelled = partial.cancelled;
+            return result;
+        }
+        allSegments = std::move(partial.segments);
+        if (!partial.language.empty()) result.language = partial.language;
     } else {
         result.chunkCount = 1;
         TranscribeResult partial = runExternalEngine(prep.wavPath, options, engineType, progress, cancel);

@@ -33,6 +33,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /** EchoLRC Android 主界面：SAF 选音频/导入模型、参数选择、任务队列、前台服务识别与导出。 */
 public class MainActivity extends AppCompatActivity {
@@ -48,6 +51,7 @@ public class MainActivity extends AppCompatActivity {
     private TaskAdapter adapter;
     private List<TaskModel> shown = new ArrayList<>();
     private List<ModelStore.ModelEntry> models = new ArrayList<>();
+    private String preferredModelName = null;
 
     private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
         @Override
@@ -82,42 +86,123 @@ public class MainActivity extends AppCompatActivity {
             });
 
     private final ActivityResultLauncher<String[]> modelPicker =
-            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
-                if (uri == null) return;
-                String name = displayName(uri);
-                String lower = name.toLowerCase();
-                if (!(lower.endsWith(".bin") || lower.endsWith(".gguf") || lower.endsWith(".onnx"))) {
-                    Toast.makeText(this, R.string.toast_import_failed, Toast.LENGTH_LONG).show();
+            registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
+                if (uris == null || uris.isEmpty()) return;
+                final List<Uri> picked = new ArrayList<>(uris);
+                // 情况 1：模型包 ZIP（一个或多个）→ 后台解压
+                final List<Uri> zips = new ArrayList<>();
+                for (Uri u : picked) if (displayName(u).toLowerCase().endsWith(".zip")) zips.add(u);
+                if (!zips.isEmpty()) {
+                    Toast.makeText(this, "正在导入模型包，请稍候…", Toast.LENGTH_LONG).show();
+                    new Thread(() -> {
+                        String firstError = null;
+                        for (Uri z : zips) {
+                            String err = importModelPack(z);
+                            if (err != null && firstError == null) firstError = displayName(z) + "：" + err;
+                        }
+                        final String error = firstError;
+                        runOnUiThread(() -> {
+                            if (error == null) {
+                                Toast.makeText(this, "模型包已导入，可直接选择使用", Toast.LENGTH_LONG).show();
+                                preferredModelName = null;
+                                loadModels();
+                            } else {
+                                new AlertDialog.Builder(this).setTitle("模型包导入失败").setMessage(error)
+                                        .setPositiveButton("确定", null).show();
+                                loadModels();
+                            }
+                        });
+                    }, "echolrc-import-pack").start();
                     return;
                 }
-                File tmp = new File(getCacheDir(), "import-model.tmp");
-                try (InputStream in = getContentResolver().openInputStream(uri);
-                     OutputStream out = new FileOutputStream(tmp)) {
-                    if (in == null) throw new IllegalStateException("无法打开文件");
-                    byte[] buf = new byte[1024 * 1024];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                } catch (Exception e) {
-                    Toast.makeText(this, R.string.toast_import_failed, Toast.LENGTH_LONG).show();
+                // 情况 2：选中的是 ggml-*.bin / *.gguf（whisper.cpp 模型）→ 直接放到模型库根
+                boolean anyGgml = false;
+                for (Uri u : picked) {
+                    String l = displayName(u).toLowerCase();
+                    if (l.startsWith("ggml-") && (l.endsWith(".bin") || l.endsWith(".gguf"))) anyGgml = true;
+                }
+                if (anyGgml) {
+                    Toast.makeText(this, "正在导入 whisper.cpp 模型…", Toast.LENGTH_SHORT).show();
+                    new Thread(() -> {
+                        String err = importSafFiles(picked, ModelStore.modelsDir(this), "whisper");
+                        runOnUiThread(() -> {
+                            if (err == null) {
+                                Toast.makeText(this, "模型已导入，可直接选择使用", Toast.LENGTH_LONG).show();
+                                loadModels();
+                            } else {
+                                new AlertDialog.Builder(this).setTitle("导入模型失败").setMessage(err)
+                                        .setPositiveButton("确定", null).show();
+                            }
+                        });
+                    }, "echolrc-import-files").start();
                     return;
                 }
-                // 用原始文件名保存到模型目录
-                File dest = new File(ModelStore.modelsDir(this), name);
-                if (!tmp.renameTo(dest)) {
-                    try (InputStream in = new java.io.FileInputStream(tmp);
-                         OutputStream out = new FileOutputStream(dest)) {
-                        byte[] buf = new byte[1024 * 1024];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                    } catch (Exception e) {
-                        Toast.makeText(this, R.string.toast_import_failed, Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    tmp.delete();
+                // 情况 3：sherpa-onnx 原始模型文件（model.onnx / model.int8.onnx / tokens.txt / *-encoder.onnx 等）→ 放入对应名称的模型目录
+                boolean anyOnnx = false;
+                for (Uri u : picked) {
+                    String l = displayName(u).toLowerCase();
+                    if (l.endsWith(".onnx") || l.equals("tokens.txt") || l.endsWith("-tokens.txt")) anyOnnx = true;
                 }
-                Toast.makeText(this, getString(R.string.toast_imported_model, name), Toast.LENGTH_LONG).show();
-                loadModels();
+                if (!anyOnnx) {
+                    Toast.makeText(this, "请选择 ggml-*.bin、.onnx 模型文件、tokens.txt 或模型包 ZIP（faster-whisper 仅桌面端支持）", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                final String[] kinds = {"SenseVoice（SenseVoiceSmall，中文/多语种）", "Paraformer（中文，需目录名 paraformer-zh）", "Whisper ONNX（base-encoder/decoder）"};
+                final String[] dirs = {"sense-voice", "paraformer-zh", "whisper-base"};
+                new AlertDialog.Builder(this).setTitle("选择 sherpa-onnx 模型类型")
+                        .setItems(kinds, (d, which) -> {
+                            Toast.makeText(this, "正在导入 " + dirs[which] + " 模型…", Toast.LENGTH_SHORT).show();
+                            new Thread(() -> {
+                                File target = new File(new File(ModelStore.modelsDir(this), "sherpa"), dirs[which]);
+                                String err = importSafFiles(picked, target, "sherpa");
+                                runOnUiThread(() -> {
+                                    if (err == null) {
+                                        Toast.makeText(this, "已导入 sherpa-onnx 模型：" + dirs[which] + "，可直接选择使用", Toast.LENGTH_LONG).show();
+                                        preferredModelName = dirs[which];
+                                        loadModels();
+                                    } else {
+                                        new AlertDialog.Builder(this).setTitle("导入模型失败").setMessage(err)
+                                                .setPositiveButton("确定", null).show();
+                                    }
+                                });
+                            }, "echolrc-import-files").start();
+                        }).show();
             });
+
+    /** 把通过 SAF 选中的散文件复制到指定目录；mode=whisper 仅复制 ggml-*.bin/*.gguf，mode=sherpa 复制所有模型相关文件。 */
+    private String importSafFiles(List<Uri> uris, File targetDir, String mode) {
+        if (!targetDir.exists() && !targetDir.mkdirs()) return "无法创建模型目录：" + targetDir.getAbsolutePath();
+        int copied = 0;
+        byte[] buf = new byte[1024 * 1024];
+        for (Uri uri : uris) {
+            String name = displayName(uri);
+            String lower = name.toLowerCase();
+            if (mode.equals("whisper")) {
+                if (!(lower.startsWith("ggml-") && (lower.endsWith(".bin") || lower.endsWith(".gguf")))) continue;
+            } else if (!(lower.endsWith(".onnx") || lower.equals("tokens.txt") || lower.endsWith("-tokens.txt")
+                    || lower.equals("tokens.json") || lower.equals("config.yaml") || lower.equals("am.mvn")
+                    || lower.equals("config.json") || lower.equals("model.bin"))) {
+                continue;
+            }
+            if (name.contains("/") || name.contains("\\") || name.contains("..")) return "文件名不安全：" + name;
+            File dest = new File(targetDir, name);
+            File part = new File(targetDir, name + ".part");
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 OutputStream out = new FileOutputStream(part)) {
+                if (in == null) return "无法打开文件：" + name;
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            } catch (Exception e) {
+                part.delete();
+                return "复制失败：" + name + "（" + e.getMessage() + "）";
+            }
+            if (dest.exists()) dest.delete();
+            if (!part.renameTo(dest)) return "无法写入文件：" + name;
+            copied++;
+        }
+        if (copied == 0) return "没有可导入的模型文件";
+        return null;
+    }
 
     private final ActivityResultLauncher<Uri> folderPicker =
             registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), treeUri -> {
@@ -279,7 +364,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadModels() {
-        models = ModelStore.list(this);
+        models = new ArrayList<>();
+        for (ModelStore.ModelEntry m : ModelStore.list(this)) {
+            // Android 仅内置 whisper.cpp 与 sherpa-onnx；faster-whisper 模型目录不列出（由桌面端使用）
+            if (!"faster-whisper".equals(m.engine)) models.add(m);
+        }
         List<String> labels = new ArrayList<>();
         for (ModelStore.ModelEntry m : models) {
             double mb = m.bytes / 1024.0 / 1024.0;
@@ -290,6 +379,14 @@ public class MainActivity extends AppCompatActivity {
         modelAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerModel.setAdapter(modelAdapter);
         spinnerModel.setSelection(0);
+        int selectedIndex = 0;
+        for (int i = 0; i < models.size(); ++i) {
+            if (preferredModelName != null && preferredModelName.equals(models.get(i).name)) { selectedIndex = i; break; }
+            if ("base".equals(models.get(i).name) && "faster-whisper".equals(models.get(i).engine)) { selectedIndex = i; break; }
+            if ("sense-voice".equals(models.get(i).name) && "sherpa-onnx".equals(models.get(i).engine)) { selectedIndex = i; break; }
+            if ("ggml-tiny-q5_1.bin".equals(models.get(i).name)) { selectedIndex = i; break; }
+        }
+        if (!models.isEmpty()) spinnerModel.setSelection(selectedIndex);
         updateModelHint();
         spinnerModel.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
@@ -323,12 +420,57 @@ public class MainActivity extends AppCompatActivity {
     private void syncOptions() {
         RecognizeService.TaskOptions o = new RecognizeService.TaskOptions();
         o.modelPath = selectedModelPath();
+        int modelPos = spinnerModel.getSelectedItemPosition();
+        o.engine = (modelPos >= 0 && modelPos < models.size()) ? models.get(modelPos).engine : "whisper.cpp";
         o.language = String.valueOf(spinnerLanguage.getSelectedItem());
         o.threads = Math.max(1, Math.min(Runtime.getRuntime().availableProcessors(), 6));
         o.formats = FORMAT_VALUES[Math.max(0, spinnerFormats.getSelectedItemPosition())];
         o.embedMp3 = checkEmbed.isChecked();
         o.backup = true;
         RecognizeService.setOptions(o);
+    }
+
+    /** 将 Release 模型包 ZIP 解压到私有模型目录；包内路径相对于模型库根（ggml-*.bin / sherpa/<名>/ / faster-whisper/<名>/）。 */
+    private String importModelPack(Uri packUri) {
+        File root = ModelStore.modelsDir(this);
+        int files = 0;
+        try (InputStream raw = getContentResolver().openInputStream(packUri);
+             ZipInputStream zip = new ZipInputStream(raw)) {
+            if (raw == null) return "无法打开模型包";
+            String rootPath = root.getCanonicalPath();
+            ZipEntry entry;
+            byte[] buf = new byte[1024 * 1024];
+            while ((entry = zip.getNextEntry()) != null) {
+                String rel = entry.getName().replace('\\', '/');
+                while (rel.startsWith("./")) rel = rel.substring(2);
+                while (rel.startsWith("/")) rel = rel.substring(1);
+                if (rel.isEmpty()) continue;
+                if (rel.contains("..") || rel.contains(":")) return "模型包包含不安全路径：" + entry.getName();
+                File target = new File(root, rel);
+                String targetPath = target.getCanonicalPath();
+                if (!targetPath.equals(rootPath) && !targetPath.startsWith(rootPath + File.separator)) {
+                    return "模型包包含越界路径：" + entry.getName();
+                }
+                if (entry.isDirectory()) {
+                    if (!target.exists() && !target.mkdirs()) return "无法创建目录：" + rel;
+                    continue;
+                }
+                File parent = target.getParentFile();
+                if (parent != null && !parent.exists() && !parent.mkdirs()) return "无法创建目录：" + rel;
+                File part = new File(target.getPath() + ".part");
+                try (OutputStream out = new FileOutputStream(part)) {
+                    int n;
+                    while ((n = zip.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                if (target.exists()) target.delete();
+                if (!part.renameTo(target)) return "无法写入文件：" + rel;
+                ++files;
+            }
+        } catch (Exception e) {
+            return "读取模型包失败：" + e.getMessage();
+        }
+        if (files == 0) return "模型包为空或不是有效 ZIP";
+        return null;
     }
 
     private void startRecognition() {

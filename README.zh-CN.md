@@ -63,7 +63,7 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
-| 纯本地离线识别（whisper.cpp） | ✅ 已实现并实测 | 内置源码静态链接，无需任何网络请求 |
+| 纯本地离线识别（whisper.cpp / sherpa-onnx / faster-whisper） | ✅ 引擎全内置 | whisper.cpp 静态链接；sherpa-onnx C API 随包分发；faster-whisper 用嵌入式 Python 3.12 + CTranslate2（桌面）；无需任何网络请求 |
 | 单文件识别 / 批量文件夹识别 | ✅ | CLI 批量递归扫描；GUI 拖拽与文件夹添加；Android 多选队列 |
 | 支持 MP3 / WAV / FLAC / M4A 输入 | ✅ | Windows/Linux 使用 FFmpeg；Android 使用内置 libffmpeg.so |
 | 预处理为 16 kHz 单声道 16bit PCM | ✅ | 统一 `-ar 16000 -ac 1 -sample_fmt s16` |
@@ -73,7 +73,7 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 | 分句合并 / 拆分、长句自动切分 | ✅ | 合并/按时间中点拆分/文本位置拆分/`--max-chars` |
 | 任务队列：暂停/继续/取消/清空 | ✅ | CLI 与桌面串行队列；Android 前台服务队列 |
 | 模型手动导入、切换、分级提示 | ✅ | 不联网下载；导入复制到本地模型库 |
-| 多引擎切换 | ⚠️ 扩展适配器 | whisper.cpp 内置；sherpa-onnx / faster-whisper 通过本地外部进程协议接入 |
+| 多引擎切换 | ✅ 已内置 | whisper.cpp；sherpa-onnx（C API 动态库，三端内置）；faster-whisper（嵌入式 Python 3.12 + CTranslate2，Windows/Linux 内置） |
 | 可选降噪 / 响度归一化 | ✅ | FFmpeg `afftdn` / `loudnorm` |
 | 可选人声分离 | ⚠️ 接口已留 | 配置 `separationCommand`，由用户提供本地 Demucs/MDX/UVR 命令 |
 | 磁盘模型持久化、断点恢复 | ✅ Android | 前台服务 + 任务状态持久化；中断任务标记为失败可重试 |
@@ -146,7 +146,7 @@ echolrc --version
 | 选项 | 说明 |
 |---|---|
 | `--model <path>` | 本地模型路径（whisper.cpp 使用 `ggml-*.bin`） |
-| `--engine <id>` | `whisper.cpp`（内置）、`sherpa-onnx`、`faster-whisper`（后两者为本地外部适配器） |
+| `--engine <id>` | `whisper.cpp`（内置）、`sherpa-onnx`（内置）、`faster-whisper`（内置嵌入式 Python/CTranslate2 运行时） |
 | `--language <lang>` | `zh`、`en`、`yue`、`ja`、`ko`… 或 `auto` |
 | `--formats <list>` | `lrc,srt,vtt,txt` 或 `all`，默认全部四种 |
 | `--out <dir>` | 输出目录（默认与音频同目录） |
@@ -205,7 +205,7 @@ echolrc inspect "夜曲.mp3"
 ## Android 用法
 
 - **零权限导入**：使用系统 SAF（Storage Access Framework）选音频，不需要 `READ_MEDIA_AUDIO` 权限。
-- **模型**：首次启动自动复制内置 `ggml-tiny-q5_1.bin` 到 `/data/data/com.lymemm.echolrc/files/models/`；点「导入模型」可从本地存储导入其他 `ggml-*.bin`。
+- **模型**：首次启动自动复制内置 `ggml-tiny-q5_1.bin` 到 `/data/data/com.lymemm.echolrc/files/models/`；点「导入模型」可多选 `ggml-*.bin` / `.onnx` / `tokens.txt` 散文件，或直接选模型包 ZIP 解压导入。内置 sherpa-onnx 引擎支持 ONNX 模型（SenseVoice / Paraformer / Whisper ONNX）；faster-whisper 仅桌面端。大型模型通过 `docs/MODEL_DOWNLOADS.md` 中的官方直链自行下载后一键导入。
 - **识别**：点「▶ 开始识别」后在 `RecognizeService` 前台服务（常驻通知）串行处理队列；离开应用后仍继续，规避后台限制。Android 13+ 的通知权限为可选，拒绝不影响前台服务。
 - **语音处理**：`MediaBridge.convertToWav` 通过内置 `libffmpeg.so` 解码 MP3/WAV/FLAC/M4A 并重采样为 16kHz 单声道 16bit PCM；`NativeCore.transcribeWav` 在 JNI 中调用 whisper.cpp。
 - **歌词校对**：点击任务的「校对歌词」逐句编辑时间（`mm:ss.xx` 或 `hh:mm:ss`）与文本，保存后自动重新导出。
@@ -214,14 +214,15 @@ echolrc inspect "夜曲.mp3"
 - **语言与格式**：Spinner 选择 `auto/zh/en/yue/ja/ko` 与 5 组导出格式；勾选「写入 MP3 歌词」。
 - **设备建议**：手机不推荐 large 系列；推荐 tiny/base 或 small-Q5；线程数上限默认 6。
 
-> 注意：内置引擎是 whisper.cpp；若导入 `.onnx`（SenseVoice/Paraformer）模型，当前 Android 版本不会自动用 sherpa-onnx 推理，需要用扩展适配器（桌面）或在后续版本加入 ONNX 运行时。
+> 注意：Android 安装包已内置 sherpa-onnx 引擎（`libsherpa-onnx-c-api.so` + `libonnxruntime.so`）；导入 SenseVoice/Paraformer/Whisper ONNX 模型即可在本地识别，无需联网。faster-whisper 仅 Windows/Linux 桌面端内置。
 
 ## 模型管理与分级
 
-模型全部由用户手动提供，**程序不包含任何模型下载代码**。本地导入时：
+安装包内置全部推理引擎/运行时与 tiny 模型；**大型模型权重由用户从 Hugging Face 官方直链下载**（链接清单见 [docs/MODEL_DOWNLOADS.md](docs/MODEL_DOWNLOADS.md)），程序不包含任何下载代码。导入方式：
 
 - whisper.cpp：`ggml-*.bin`（官方量化模型，如 `ggml-tiny-q5_1.bin`、`ggml-small-q5_0.bin`、`ggml-medium-q5_0.bin`、`ggml-large-v3-turbo-q5_0.bin`）
-- sherpa-onnx：`*.onnx`（例如 SenseVoiceSmall、Paraformer 的模型目录）
+- sherpa-onnx：SenseVoiceSmall（`sherpa/sense-voice/`）、Paraformer（`sherpa/paraformer-zh/`）、Whisper ONNX（`sherpa/whisper-base/`）；官方原始目录名可直接导入并自动规范化；散文件 `model.int8.onnx` + `tokens.txt` 可多选导入
+- faster-whisper（仅桌面）：CTranslate2 目录 `faster-whisper/<名称>/`，包含 `model.bin`、`config.json`、`tokenizer.json` 与 `vocabulary.txt`（large-v3 为 `vocabulary.json`）
 - 其他：`.gguf` 等（仅提示，不保证兼容）
 
 分级规则（`classifyModel`）：
@@ -231,7 +232,7 @@ echolrc inspect "夜曲.mp3"
 | `tiny`、`base` | 轻量级 | 老旧设备、快速预览 |
 | `small`、`medium` | 均衡级 | 全设备通用主力 |
 | `large` | 高精度级 | 仅桌面高配；移动端不推荐 |
-| `sensevoice`、`sense-voice`、`paraformer` | 中文专属 | 中文识别增强（需 sherpa-onnx 适配） |
+| `sensevoice`、`sense-voice`、`paraformer` | 中文专属 | 中文识别增强（内置 sherpa-onnx 引擎） |
 | 其他/`.onnx` | 其他/均衡 | 提示用户确认 |
 
 `importModel` 复制模型到模型库；如果同名文件已存在且不是同一文件，自动命名为 `name-1.ext`，不会覆盖用户已有模型。`scanModels` 列出 `.bin`、`.onnx`、`.gguf` 并跳过 tokenizer 文件。
@@ -243,10 +244,10 @@ echolrc inspect "夜曲.mp3"
 | 引擎 | 状态 | 说明 |
 |---|---|---|
 | **whisper.cpp** | ✅ 内置真实推理 | MIT；Windows/Linux/Android 共用 C++ 核心；FFmpeg 预处理 → 16k 单声道 → 5 分钟分块 → whisper_full（beam search，带时间戳）→ 时间轴归一化。我们实测了 tiny Q5_1 模型对中英文 WAV/MP3/M4A 的本地识别 |
-| **sherpa-onnx** | ⚠️ 外部适配器 | 设置环境变量 `ECHOLRC_SHERPA_CMD` 指向本地推理程序，按 [docs/ENGINES.md](docs/ENGINES.md) 协议接收 `--input --model --language --output-json` |
-| **faster-whisper / WhisperX** | ⚠️ 外部适配器（仅桌面） | 设置 `ECHOLRC_FASTER_WHISPER_CMD`；Android 不提供，桌面也需用户自备本地 Python 环境与模型 |
+| **sherpa-onnx** | ✅ 已内置 | 随包分发 onnxruntime + `sherpa-onnx-c-api.dll/.so` 并动态加载；支持 SenseVoice、Paraformer 与 Whisper ONNX 模型（Windows/Linux/Android） |
+| **faster-whisper / WhisperX** | ✅ 已内置（仅桌面） | Windows/Linux 安装包内置嵌入式 Python 3.12 + faster-whisper 1.2.1 + CTranslate2 4.9.4 + PyAV 15.1.0 及适配器；显式设置 `ECHOLRC_FASTER_WHISPER_CMD` 时仍可用外部命令覆盖 |
 
-引擎完全解耦：UI 与服务层只调用 `transcribeFile` / `transcribeStandardWav` 标准接口，新增引擎只需实现外部命令协议或内部 `runWhisperEngine` 风格适配器。程序不会自动切换引擎，由用户手动选择。未配置扩展适配器时，`echolrc engines` 会显示原因。
+引擎完全解耦：UI 与服务层只调用 `transcribeFile` / `transcribeStandardWav` 标准接口。程序不会自动切换引擎，由用户手动选择；引擎不可用（如 Android 上的 faster-whisper）时 `echolrc engines` 会显示原因。外部命令 `ECHOLRC_SHERPA_CMD` / `ECHOLRC_FASTER_WHISPER_CMD` 仅在用户显式设置时覆盖内置实现。
 
 ## 输出格式与 MP3 内嵌歌词
 
@@ -367,7 +368,7 @@ python scripts/linux/build_packages.py `
 - Linux GUI、ARM64 Linux 包、RPM 在真实 RPM 发行版上的安装运行（仅 x86_64 deb 在真实 Debian 虚拟机安装运行；详见上文）。
 - Windows 安装器的静默安装/卸载自动化（见上）。
 - Android 真机/模拟器运行与界面截图（本机有 AVD 系统镜像但 `avdmanager` 要求 JDK 17 并受阻；没有连接的真机）。APK 仅做了构建与静态校验。
-- sherpa-onnx / faster-whisper 实际推理（仅实现了外部适配器协议与状态展示，未随附推理程序）。
+- Linux/Android 上的 sherpa-onnx 真机推理与 Linux 上的 faster-whisper 真机推理（运行时与安装包已内置并做了归档/架构检查，但本机无可用 Linux/Android 真机环境，未实机运行）。
 - 人声分离真实运行（仅接口/配置占位）。
 - Linux GUI 的编译与运行。
 

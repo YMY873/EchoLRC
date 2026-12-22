@@ -8,7 +8,7 @@
 
 | 产物 | 大小（实测） | 说明 |
 |---|---|---|
-| `dist/EchoLRC-0.4.0-win64-setup.exe` | 94.6 MB | NSIS 3.11 安装包（Windows x64，默认申请管理员权限并安装到 Program Files） |
+| `dist/EchoLRC-0.4.0-win64-setup.exe` | 约 195 MB | NSIS 3.11 安装包（Windows x64，默认申请管理员权限并安装到 Program Files）；内置 whisper.cpp、sherpa-onnx（DLL）、嵌入式 Python 3.12 + faster-whisper/CTranslate2 运行时与 tiny 模型 |
 | `dist/linux/echolrc_0.4.0_amd64.deb` | 36.0 MB | Debian/Ubuntu x86_64，CLI |
 | `dist/linux/echolrc_0.4.0_arm64.deb` | 35.6 MB | Debian/Ubuntu ARM64，CLI |
 | `dist/linux/echolrc-0.4.0-1.x86_64.rpm` | 36.6 MB | Fedora/RHEL 系 x86_64，CLI |
@@ -62,7 +62,7 @@ $env:TEMP = "E:\DSHWorkspace\_winpack\tmp"; $env:TMP = $env:TEMP
 - `VIAddVersionKey /LANG=...` 在 NSIS 3.11 中不是合法写法，应省略 `/LANG`。
 - 注册表命令值使用 NSIS 转义 `$\"...$\"`（`WriteRegStr ... "$\"$INSTDIR\EchoLRC.exe$\" $\"%1$\""`）。
 
-本机编译结果：`Total size: 99205792 / 299975670 bytes` → `dist-win\EchoLRC-0.4.0-win64-setup.exe`（94.6 MB）。复制到 `dist/`。
+本机编译结果：`204,276,961` 字节（约 194.8 MB，第四轮最终版）；早期无引擎运行时版本为 99.1 MB。复制到 `dist/`。
 
 ### 1.4 验证与已知限制
 

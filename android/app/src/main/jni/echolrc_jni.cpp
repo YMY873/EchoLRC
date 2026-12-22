@@ -67,15 +67,14 @@ void emitProgress(JNIEnv *env, jobject callback, jmethodID method, int percent, 
 
 }  // namespace
 
-extern "C" JNIEXPORT jstring JNICALL Java_com_lymemm_echolrc_NativeCore_transcribeWav(
-    JNIEnv *env, jclass, jstring jwav, jstring jmodel, jstring jlanguage, jint jthreads, jboolean juseGpu,
-    jint jmaxChars, jdouble joffset, jobject callback) {
+static jstring transcribeWavImpl(JNIEnv *env, jstring jwav, jstring jmodel, const std::string &engine, jstring jlanguage,
+                                 jint jthreads, jboolean juseGpu, jint jmaxChars, jdouble joffset, jobject callback) {
     const std::string wavPath = jstringToStd(env, jwav);
     const std::string modelPath = jstringToStd(env, jmodel);
     const std::string language = jstringToStd(env, jlanguage);
 
     TranscribeOptions opt;
-    opt.engine = "whisper.cpp";
+    opt.engine = engine.empty() ? "whisper.cpp" : engine;
     opt.modelPath = modelPath;
     opt.language = language.empty() ? "auto" : language;
     opt.threads = static_cast<int>(jthreads);
@@ -124,6 +123,22 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_lymemm_echolrc_NativeCore_transcri
     }
     json += "]}";
     return stdToJstring(env, json);
+}
+
+// 旧签名保持兼容（默认 whisper.cpp）
+extern "C" JNIEXPORT jstring JNICALL Java_com_lymemm_echolrc_NativeCore_transcribeWav(
+    JNIEnv *env, jclass, jstring jwav, jstring jmodel, jstring jlanguage, jint jthreads, jboolean juseGpu,
+    jint jmaxChars, jdouble joffset, jobject callback) {
+    return transcribeWavImpl(env, jwav, jmodel, "whisper.cpp", jlanguage, jthreads, juseGpu, jmaxChars, joffset, callback);
+}
+
+// 带引擎参数：whisper.cpp / sherpa-onnx（内置 sherpa 支持 SenseVoice/Paraformer/Whisper ONNX）
+extern "C" JNIEXPORT jstring JNICALL Java_com_lymemm_echolrc_NativeCore_transcribeWavV2(
+    JNIEnv *env, jclass, jstring jwav, jstring jmodel, jstring jengine, jstring jlanguage, jint jthreads, jboolean juseGpu,
+    jint jmaxChars, jdouble joffset, jobject callback) {
+    std::string engine = jstringToStd(env, jengine);
+    if (engine.empty()) engine = "whisper.cpp";
+    return transcribeWavImpl(env, jwav, jmodel, engine, jlanguage, jthreads, juseGpu, jmaxChars, joffset, callback);
 }
 
 extern "C" JNIEXPORT jstring JNICALL Java_com_lymemm_echolrc_NativeCore_exportFormats(

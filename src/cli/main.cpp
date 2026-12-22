@@ -1,4 +1,4 @@
-﻿// echolrc-cli：命令行版本 MVP（单文件/批量识别、LRC/SRT/VTT/TXT 导出、MP3 标签、模型管理）
+// echolrc-cli：命令行版本 MVP（单文件/批量识别、LRC/SRT/VTT/TXT 导出、MP3 标签、模型管理）
 #include "echolrc/echolrc.h"
 #include "task_queue.h"
 
@@ -37,13 +37,14 @@ void printUsage() {
         "  echolrc inspect <音频.mp3>                 读取 MP3 中已内嵌的 USLT/SYLT\n"
         "  echolrc models [--dir <models>]            列出模型及分级建议\n"
         "  echolrc import <模型文件或目录> [--dir <models>]  导入本地模型（复制，不联网）\n"
+        "  echolrc import-pack <模型包.zip> [--dir <models>]  解压导入 Release 模型包（ggml/sherpa/faster-whisper，一键导入）\n"
         "  echolrc engines                            列出可用 ASR 引擎\n"
         "  echolrc config show | set <key>=<value>    查看/修改本地配置\n"
         "  echolrc doctor                             显示环境信息（FFmpeg、核心库能力、线程数）\n"
         "  echolrc --version\n\n"
         "识别选项:\n"
-        "  --model <path>          本地模型路径（whisper.cpp 用 ggml-*.bin）\n"
-        "  --engine <id>           whisper.cpp（内置）| sherpa-onnx | faster-whisper（外部适配器）\n"
+        "  --model <path>          本地模型路径（whisper.cpp 用 ggml-*.bin；sherpa-onnx 用模型目录；faster-whisper 用 CTranslate2 目录）\n"
+        "  --engine <id>           whisper.cpp（内置）| sherpa-onnx（内置）| faster-whisper（内置嵌入式运行环境适配器）\n"
         "  --language <lang>       识别语言，如 zh / en / auto（默认自动检测）\n"
         "  --formats <list>        输出格式：lrc,srt,vtt,txt 或 all（默认 lrc,srt,vtt,txt）\n"
         "  --out <dir>             输出目录（默认与音频同目录）\n"
@@ -117,39 +118,8 @@ bool parseArgs(int argc, char **argv, Args *a, std::string *error) {
 }
 
 std::string defaultModelsDir() {
-    std::error_code ec;
-    // 1) 便携版：可执行文件旁的 models/
-#ifdef _WIN32
-    wchar_t buf[MAX_PATH];
-    DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-    if (n > 0) {
-        fs::path exeDir = fs::path(std::wstring(buf, n)).parent_path();
-        for (const auto &rel : {fs::path("models"), fs::path("resources") / "models", fs::path("..") / "share" / "echolrc" / "models"}) {
-            fs::path p = exeDir / rel;
-            if (fs::exists(p, ec)) return p.u8string();
-        }
-    }
-#else
-    {
-        fs::path exePath = fs::read_symlink("/proc/self/exe", ec);
-        fs::path exeDir = exePath.parent_path();
-        for (const auto &rel : {fs::path("models"), fs::path("..") / "share" / "echolrc" / "models"}) {
-            fs::path p = exeDir / rel;
-            if (fs::exists(p, ec)) return p.u8string();
-        }
-    }
-    for (const auto &p : {fs::path("/usr/share/echolrc/models"), fs::path("/usr/share/models/echolrc")}) {
-        if (fs::exists(p, ec)) return p.u8string();
-    }
-#endif
-    // 2) 当前目录 models/ 或仓库 resources/models/
-    for (const auto &p : {fs::path("models"), fs::path("resources") / "models"}) {
-        if (fs::exists(p, ec)) return fs::absolute(p, ec).u8string();
-    }
-    // 3) 用户配置目录 models
-    fs::path cfg = fs::u8path(defaultConfigPath()).parent_path() / "models";
-    fs::create_directories(cfg, ec);
-    return cfg.u8string();
+    // 用户可写模型库：大模型包与手动导入都保存到这里（不需要管理员权限）；内置只读模型由 scanModelLibraries 合并。
+    return defaultUserModelsDir();
 }
 
 std::string defaultModelInDir(const std::string &dir) {
@@ -180,17 +150,19 @@ int cmdDoctor() {
 
 int cmdModels(const Args &a) {
     std::string dir = a.dir.empty() ? defaultModelsDir() : a.dir;
-    std::cout << "模型目录: " << dir << "\n";
+    std::cout << "用户模型库: " << defaultUserModelsDir() << "\n";
+    if (!a.dir.empty()) std::cout << "指定模型目录: " << dir << "\n";
+    std::cout << "内置模型目录: " << defaultBundledModelsDir() << "\n";
     auto rec = recommendForDevice();
     std::cout << "设备建议: " << rec.deviceSummary << "\n  " << rec.tierHint << "\n";
-    auto models = scanModels(dir);
+    auto models = scanModelLibraries(a.dir);
     if (models.empty()) {
         std::cout << "（目录中暂无模型。可用 echolrc import <本地模型> --dir <dir> 手动导入，软件不会联网下载。）\n";
         return 1;
     }
     for (const auto &m : models) {
         std::cout << "- " << m.fileName << " | " << m.family << " | " << tierLabel(m.tier) << " | "
-                  << (m.bytes / 1024.0 / 1024.0) << " MB\n    " << m.note << "\n";
+                  << (m.bytes / 1024.0 / 1024.0) << " MB\n    " << m.note << "\n    " << m.path << "\n";
     }
     return 0;
 }
@@ -332,6 +304,24 @@ int cmdImport(const Args &a) {
         return 2;
     }
     std::string dir = a.dir.empty() ? defaultModelsDir() : a.dir;
+    const std::string source = a.positional[0];
+    std::string lowerSource = source;
+    std::transform(lowerSource.begin(), lowerSource.end(), lowerSource.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lowerSource.size() >= 4 && lowerSource.compare(lowerSource.size() - 4, 4, ".zip") == 0) {
+        std::vector<ModelInfo> imported;
+        std::string packErr;
+        if (!importModelPack(source, dir, &imported, &packErr)) {
+            std::cerr << "导入模型包失败: " << packErr << "\n";
+            return 1;
+        }
+        std::cout << "模型包已导入到 " << dir << "，当前模型库共 " << imported.size() << " 个模型:\n";
+        for (const auto &m : imported) {
+            std::cout << "- " << m.fileName << " | " << m.family << " | " << tierLabel(m.tier) << " | "
+                      << (m.bytes / 1024.0 / 1024.0) << " MB\n";
+        }
+        return 0;
+    }
     ModelInfo info;
     std::string err;
     if (!importModel(a.positional[0], dir, &info, &err)) {
@@ -358,7 +348,20 @@ int runSingle(const std::string &audio, const Args &a, const Config &config) {
     opt.engine = a.engine.empty() ? config.engine : a.engine;
     opt.language = a.language.empty() ? config.language : a.language;
     std::string modelsDir = a.dir.empty() ? (config.modelDir.empty() ? defaultModelsDir() : config.modelDir) : a.dir;
-    opt.modelPath = a.model.empty() ? defaultModelInDir(modelsDir) : a.model;
+    if (!a.model.empty()) {
+        opt.modelPath = resolveModelPath(a.model, opt.engine);
+        if (opt.modelPath.empty() && a.model.find('/') == std::string::npos && a.model.find('\\') == std::string::npos &&
+            opt.engine != "whisper.cpp") {
+            opt.modelPath = a.model;
+        }
+    } else if (opt.engine == "sherpa-onnx" || opt.engine == "sherpa" || opt.engine == "sensevoice" || opt.engine == "paraformer") {
+        opt.modelPath = "sense-voice";  // 内置默认 sherpa-onnx 中文模型（resolveSherpaModelDir 会解析到安装目录）
+    } else if (opt.engine == "faster-whisper" || opt.engine == "faster_whisper" || opt.engine == "fasterwhisper") {
+        opt.modelPath = "base";  // 内置默认 faster-whisper 模型目录名
+    } else {
+        opt.modelPath = defaultModelInDir(defaultBundledModelsDir());
+        if (opt.modelPath.empty()) opt.modelPath = defaultModelInDir(defaultUserModelsDir());
+    }
     if (opt.engine == "whisper.cpp" && opt.modelPath.empty()) {
         std::cerr << "未找到 whisper.cpp 模型。请用 --model 指定 ggml-*.bin，或执行: echolrc import <模型> --dir "
                   << modelsDir << "\n";
@@ -414,8 +417,19 @@ int runSingle(const std::string &audio, const Args &a, const Config &config) {
 
 int runBatch(const std::string &folder, const Args &a, const Config &config) {
     std::string dir = a.dir.empty() ? (config.modelDir.empty() ? defaultModelsDir() : config.modelDir) : a.dir;
-    std::string model = a.model.empty() ? defaultModelInDir(dir) : a.model;
     std::string engine = a.engine.empty() ? config.engine : a.engine;
+    std::string model;
+    if (!a.model.empty()) {
+        model = resolveModelPath(a.model, engine);
+        if (model.empty() && a.model.find('/') == std::string::npos && a.model.find('\\') == std::string::npos &&
+            engine != "whisper.cpp") model = a.model;
+    }
+    else if (engine == "sherpa-onnx" || engine == "sherpa" || engine == "sensevoice" || engine == "paraformer") model = "sense-voice";
+    else if (engine == "faster-whisper" || engine == "faster_whisper" || engine == "fasterwhisper") model = "base";
+    else {
+        model = defaultModelInDir(defaultBundledModelsDir());
+        if (model.empty()) model = defaultModelInDir(defaultUserModelsDir());
+    }
     if (engine == "whisper.cpp" && model.empty()) {
         std::cerr << "未找到 whisper.cpp 模型。请用 --model 指定，或先导入模型。\n";
         return 2;
@@ -523,7 +537,7 @@ int main(int argc, char **argv) {
     if (cmd == "inspect") return cmdInspect(a);
     if (cmd == "lrc") return cmdLrcConvert(a);
     if (cmd == "models") return cmdModels(a);
-    if (cmd == "import") return cmdImport(a);
+    if (cmd == "import" || cmd == "import-pack") return cmdImport(a);
     if (cmd == "config") return cmdConfig(a);
     std::cerr << "未知命令: " << cmd << "\n\n";
     printUsage();

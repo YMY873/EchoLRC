@@ -69,7 +69,7 @@ local resources (user models, audio files, output files)
 | Merge / split lines, auto split long lines | ✅ | merge-next, midpoint split, split by text position, `--max-chars` |
 | Task queue: pause / resume / cancel / clear | ✅ | CLI and desktop queue; Android foreground service queue |
 | Manual model import, switching, tier hints | ✅ | copies into local model library, never downloads |
-| Multiple engines | ⚠️ adapter | whisper.cpp is built in; sherpa-onnx / faster-whisper use a local external-process protocol |
+| Multiple engines | ✅ built in | whisper.cpp built in; sherpa-onnx (C API DLL/.so) and faster-whisper (embedded Python 3.12 + CTranslate2) bundled in the Windows/Linux packages; Android bundles sherpa-onnx too |
 | Optional denoise / loudness normalisation | ✅ | FFmpeg `afftdn` / `loudnorm` |
 | Optional vocal separation | ⚠️ hook only | `separationCommand` config placeholder for a user-provided local Demucs/MDX/UVR command |
 | Model persistence, interrupted-task recovery | ✅ Android | foreground service + persisted task JSON; running tasks marked failed after a kill |
@@ -140,7 +140,7 @@ echolrc --version
 | Option | Meaning |
 |---|---|
 | `--model <path>` | local model path (whisper.cpp: `ggml-*.bin`) |
-| `--engine <id>` | `whisper.cpp` (built in), `sherpa-onnx`, `faster-whisper` (local external adapters) |
+| `--engine <id>` | `whisper.cpp` (built in), `sherpa-onnx` (built in), `faster-whisper` (built-in embedded Python/CTranslate2 runtime) |
 | `--language <lang>` | `zh`, `en`, `yue`, `ja`, `ko`, … or `auto` |
 | `--formats <list>` | `lrc,srt,vtt,txt` or `all` (default: all four) |
 | `--out <dir>` | output directory (default: next to the audio) |
@@ -192,21 +192,22 @@ Dark theme (Fusion + stylesheet, independent of the system theme). The UI is Chi
 ## Android app
 
 - **Permissions**: SAF is used to pick audio/models/export folders. The manifest has no `INTERNET` and no storage or microphone permission.
-- **Model**: built-in `ggml-tiny-q5_1.bin` is copied from assets on first launch; "导入模型" copies other `ggml-*.bin` from local storage.
+- **Model**: built-in `ggml-tiny-q5_1.bin` is copied from assets on first launch; "导入模型" imports multiple local `ggml-*.bin` / `.onnx` / `tokens.txt` files or a model-pack ZIP (SenseVoice ONNX is supported by the built-in sherpa-onnx engine; faster-whisper is desktop-only). Large models are downloaded from official links in `docs/MODEL_DOWNLOADS.md` and imported in one step.
 - **Recognition**: the foreground service `RecognizeService` runs with an ongoing notification and processes the queue serially; Android 13+ notification permission is optional.
 - **Audio**: `MediaBridge.convertToWav` decodes MP3/WAV/FLAC/M4A and resamples to 16 kHz mono 16-bit PCM through the bundled LGPL `libffmpeg.so`; `NativeCore.transcribeWav` calls whisper.cpp via JNI.
 - **Review**: "校对歌词" opens a per-line editor (timestamps `mm:ss.xx` or `hh:mm:ss`, text); saving re-exports.
 - **Export to folder**: "导出到文件夹" opens the SAF directory picker and writes LRC/SRT/VTT/TXT; if MP3 embedding is enabled, a tagged copy `<title>.tagged.mp3` (with USLT+SYLT) is also written there. The original SAF file is not modified.
 - **Controls**: pause/resume, cancel all, clear finished. After a kill, interrupted "running" tasks become failed while finished results persist.
 - **Device advice**: large/medium models are discouraged on phones; tiny/base or small-Q5 recommended; threads capped at 6 by default.
-- Imported `.onnx` models are listed but Android currently ships only the whisper.cpp engine; sherpa-onnx on Android is future work.
+- Imported `.onnx` models (SenseVoice/Paraformer/Whisper ONNX) run with the built-in sherpa-onnx engine; faster-whisper is not available on Android.
 
 ## Models and tiers
 
-Models are supplied entirely by the user (or the bundled tiny one); **there is no model download code**. Supported naming:
+Installers ship all inference engines/runtimes and only the bundled tiny model; **large model weights are obtained by the user from official Hugging Face direct links** (see `docs/MODEL_DOWNLOADS.md`; the app contains no network code). Import via GUI/CLI file or folder picker, or ZIP pack. Supported naming:
 
 - whisper.cpp: `ggml-*.bin` (e.g. `ggml-tiny-q5_1.bin`, `ggml-base.bin`, `ggml-small-q5_0.bin`, `ggml-medium-q5_0.bin`, `ggml-large-v3-turbo-q5_0.bin`)
-- sherpa-onnx: `*.onnx` (SenseVoiceSmall, Paraformer …)
+- sherpa-onnx: SenseVoiceSmall (`sherpa/sense-voice/`), Paraformer (`sherpa/paraformer-zh/`), Whisper ONNX (`sherpa/whisper-base/`); original Hugging Face folder names can be imported and are normalised automatically
+- faster-whisper (desktop): CTranslate2 folders `faster-whisper/<name>/` with `model.bin` + `config.json` + tokenizer/vocabulary
 - other: `.gguf` (shown, compatibility not guaranteed)
 
 | File-name hint | Tier | Advice |
@@ -224,8 +225,8 @@ Models are supplied entirely by the user (or the bundled tiny one); **there is n
 | Engine | Status | Notes |
 |---|---|---|
 | **whisper.cpp** | ✅ built-in real inference | MIT; shared C++ core; FFmpeg → 16 kHz mono → 5-minute chunks → `whisper_full` beam search with timestamps → timeline normalisation |
-| **sherpa-onnx** | ⚠️ external adapter | set `ECHOLRC_SHERPA_CMD` to a local program implementing [docs/ENGINES.md](docs/ENGINES.md) (`--input --model --language --output-json`) |
-| **faster-whisper / WhisperX** | ⚠️ external adapter (desktop only) | set `ECHOLRC_FASTER_WHISPER_CMD`; no Android support; user supplies local Python environment and model |
+| **sherpa-onnx** | ✅ built-in | onnxruntime + sherpa-onnx C API loaded from the package (`sherpa-onnx-c-api.dll` / `.so`); SenseVoice, Paraformer and Whisper ONNX models |
+| **faster-whisper / WhisperX** | ✅ built-in (desktop only) | embedded Python 3.12 + faster-whisper 1.2.1 + CTranslate2 4.9.4 + PyAV 15.1.0 in Windows/Linux packages; optional `ECHOLRC_FASTER_WHISPER_CMD` external command still overrides |
 
 Engines are decoupled: the UI/service layer only calls `transcribeFile` / `transcribeStandardWav`. Adding an engine means implementing the external protocol or an internal adapter like `runWhisperEngine`. The engine is always chosen manually; unavailable engines show the reason.
 
@@ -312,7 +313,7 @@ Not done / not exercised:
 - Running Linux GUI, ARM64 Linux packages, or releasing the RPMs on a real RPM-based system (only the x86_64 deb was installed/run on a real Debian VM).
 - Fully automated Windows installer install/uninstall flow (see above).
 - Android on a real device/emulator (the host has an x86_64 AVD image but `avdmanager` rejected the bundled JDK and the app is arm64-only).
-- Real sherpa-onnx / faster-whisper inference (only the adapter protocol and availability display exist).
+- Real sherpa-onnx on Linux/Android and faster-whisper on Linux (runtimes are bundled and archives checked, but no Linux/Android real-machine run was possible in this environment).
 - Vocal separation runtime (hook/config only).
 - Linux GUI build/run.
 

@@ -11,6 +11,10 @@ public final class NativeCore {
 
     static {
         System.loadLibrary("ffmpeg");
+        // 内置 sherpa-onnx 引擎：先加载共享 C++ 运行时与依赖，再加载 C API（libasrcore 通过 dlopen 使用）
+        System.loadLibrary("c++_shared");
+        System.loadLibrary("onnxruntime");
+        System.loadLibrary("sherpa-onnx-c-api");
         System.loadLibrary("asrcore");
         System.loadLibrary("echolrc_jni");
     }
@@ -25,6 +29,11 @@ public final class NativeCore {
     public static native String transcribeWav(String wavPath, String modelPath, String language,
                                               int threads, boolean useGpu, int maxChars,
                                               double offset, ProgressListener listener);
+
+    /** 识别已标准化为 16kHz 单声道 16bit PCM 的 WAV；engine 为 whisper.cpp 或 sherpa-onnx。 */
+    public static native String transcribeWavV2(String wavPath, String modelPath, String engine, String language,
+                                                int threads, boolean useGpu, int maxChars,
+                                                double offset, ProgressListener listener);
 
     /** 把 LRC 文本转换为其他格式文件，返回 {ok, files[], error}。 */
     public static native String exportFormats(String lrcText, String audioName, String outDir,

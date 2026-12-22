@@ -46,6 +46,7 @@ public class RecognizeService extends Service {
     public static final class TaskOptions {
         public String language = "auto";
         public String modelPath = "";
+        public String engine = "whisper.cpp";
         public int threads = 0;
         public int maxChars = 0;
         public double offset = 0;
@@ -65,6 +66,7 @@ public class RecognizeService extends Service {
             TaskOptions c = new TaskOptions();
             c.language = options.language;
             c.modelPath = options.modelPath;
+            c.engine = options.engine;
             c.threads = options.threads;
             c.maxChars = options.maxChars;
             c.offset = options.offset;
@@ -481,7 +483,7 @@ public class RecognizeService extends Service {
             int mapped = 10 + (int) (Math.max(0, Math.min(85, percent)) * 0.87);
             setProgress(taskRef, mapped, message);
         };
-        String result = NativeCore.transcribeWav(wav.getAbsolutePath(), opts.modelPath, opts.language,
+        String result = NativeCore.transcribeWavV2(wav.getAbsolutePath(), opts.modelPath, opts.engine, opts.language,
                 opts.threads, false, opts.maxChars, opts.offset, listener);
         JSONObject r = NativeCore.parseJson(result);
         if (!r.optBoolean("ok", false)) {

@@ -81,11 +81,22 @@ struct ModelInfo {
 ModelInfo classifyModel(const std::string &path);
 std::string tierLabel(const std::string &tier);
 std::string tierLabelEn(const std::string &tier);
-// 扫描目录下的模型文件（非递归，*.bin / *.onnx / *.gguf / model.bin）
+// 扫描模型库目录：ggml-*.bin 文件、sherpa-onnx 模型目录与 faster-whisper CTranslate2 模型目录
 std::vector<ModelInfo> scanModels(const std::string &directory);
 // 将本地模型（文件或目录）复制到模型库
 bool importModel(const std::string &sourcePath, const std::string &modelsDir, ModelInfo *imported = nullptr,
                  std::string *error = nullptr);
+// 用户可写的模型库目录（Windows: %LOCALAPPDATA%\EchoLRC\models；Linux: $XDG_DATA_HOME/echolrc/models 或 ~/.local/share/echolrc/models）
+std::string defaultUserModelsDir();
+// 内置只读模型目录（可执行文件旁 models/；Android 由 Java 传入）
+std::string defaultBundledModelsDir();
+// 从 ZIP 模型包导入到模型库（包内路径相对于模型库根：ggml-*.bin / sherpa/<名>/ / faster-whisper/<名>/）
+bool importModelPack(const std::string &packPath, const std::string &modelsDir, std::vector<ModelInfo> *imported = nullptr,
+                     std::string *error = nullptr);
+// 解析模型入参：允许绝对/相对路径，或其文件名/内置短名（如 sense-voice、whisper-base、base）
+std::string resolveModelPath(const std::string &modelPath, const std::string &engine);
+// 扫描所有模型库（用户库 + 内置库 + 可选额外目录），按规范化路径去重；用户库优先
+std::vector<ModelInfo> scanModelLibraries(const std::string &extraDir = "");
 
 struct DeviceRecommendation {
     std::string tierHint;

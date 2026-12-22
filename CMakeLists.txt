@@ -73,6 +73,12 @@ set(ASRCORE_SOURCES
   src/core/transcriber.cpp
   src/core/export.cpp
   src/core/external_engine.cpp
+  src/core/sherpa_engine.cpp
+  src/core/model_pack.cpp
+  third_party/miniz/miniz.c
+  third_party/miniz/miniz_tdef.c
+  third_party/miniz/miniz_tinfl.c
+  third_party/miniz/miniz_zip.c
 )
 set(ECHOLRC_TAGLIB_VERSION "2.x")
 if(ECHOLRC_WITH_TAGLIB)
@@ -93,6 +99,7 @@ target_include_directories(asrcore PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${ECHOLRC_THIRD_PARTY}/nlohmann
+  ${ECHOLRC_THIRD_PARTY}/miniz
 )
 target_compile_definitions(asrcore PRIVATE
   $<$<BOOL:${ECHOLRC_WITH_WHISPER}>:ECHOLRC_HAVE_WHISPER>
@@ -161,4 +168,3 @@ endif()
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(${CMAKE_BINARY_DIR}/EchoLRCConfigVersion.cmake
   VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
-
