@@ -58,7 +58,7 @@ jobs:
       - name: 安装 Qt 6（aqtinstall）
         run: |
           python -m pip install --upgrade pip aqtinstall
-          python -m aqt install-qt windows desktop 6.8.3 win64_mingw -O C:\Qt
+          python -m aqt install-qt windows desktop 6.8.3 win64_mingw -m qtmultimedia -O C:\Qt
           python -m aqt install-tool windows desktop tools_mingw1310 -O C:\Qt
       - name: 编译 GUI
         shell: pwsh
@@ -93,25 +93,30 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
-      - name: 安装 SDK / NDK
+      - name: 使用 runner 预装 Android SDK 并安装 platform / build-tools / NDK
         run: |
-          sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;36.0.0" "platforms;android-36" "build-tools;35.0.0" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
-      - name: 构建 JNI 原生库
+      - name: 构建 JNI 原生库（Linux x86_64 交叉编译 Android arm64-v8a）
         run: bash scripts/android/build_jni.sh
-      - name: 复制工程到 ASCII 路径并构建 APK
+      - name: 复制工程到 ASCII 路径并构建 CI 校验用 debug APK（正式 Release 包使用仓库外 keystore 在本机构建）
         run: |
           mkdir -p build-android-project
           cp -r android/. build-android-project/
           cd build-android-project
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
-          ./gradlew --no-daemon assembleDebug
+          bash gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: echolrc-android
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: echolrc-android-ci-debug
+          path: build-android-project/app/build/outputs/apk/debug/app-debug.apk
