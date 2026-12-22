@@ -362,7 +362,7 @@ python scripts/linux/build_packages.py `
 | 真实 whisper.cpp 推理（Windows 内置源码，ggml-tiny-q5_1.bin） | ✅ 中文 MP3（4.85s）识别 2 句：「今天天氣很好」「我們一起去公園散步吧」；英文 M4A（9.35s）识别输出 1 段；**批量模式 7/7 全部成功**；修复 abort 回调 bug 后在 Debian 13 也通过 |
 | MP3 ID3v2 USLT + SYLT 写入/读取 | ✅ `echolrc embed` 写入后 `echolrc inspect` 回读 USLT 全文 + SYLT 2 句时间/文本；生成 `*.bak` |
 | Windows GUI 渲染 | ✅ v0.4.1 `--screenshot`（1420×880 深/浅、900×580 窄窗、标签页/自定义）：六个可停靠工具窗口（项目目录树、任务队列、识别参数、播放器、时间轴、歌词校对）全部渲染并可持久化；停靠/标签/浮动/隐藏布局经隔离 `ui/dockState` 往返恢复。无可用 vision 模型，未做人工观感评审；真实鼠标拖拽手感需人工确认 |
-| Windows 安装包 | ✅ NSIS 3.11 编译成功 `EchoLRC-0.4.1-win64-setup.exe`（152 MB），含 GUI/CLI、FFmpeg、sherpa-onnx DLL、嵌入式 Python 3.12 + faster-whisper 运行时、tiny 模型、文档、卸载程序。⚠️ 本机为受限非管理员环境，未做静默安装自动化验证；建议在普通桌面双击完成安装→运行→卸载 |
+| Windows 安装包 | ✅ NSIS 3.11 编译成功 `EchoLRC-0.4.1-win64-setup.exe`（195 MiB / 204,426,841 字节，7-Zip 校验 `Everything is Ok`，5956 个文件），含 GUI/CLI、FFmpeg、sherpa-onnx DLL、嵌入式 Python 3.12 + faster-whisper 运行时、tiny 模型、文档、卸载程序。⚠️ 本机为受限非管理员环境，未做静默安装自动化验证；建议在普通桌面双击完成安装→运行→卸载 |
 | Android APK | ✅ v0.4.1 `EchoLRC-0.4.1-arm64-v8a-release.apk`（61,095,543 字节，正式签名 v2/v3）；`aapt dump badging`：versionCode 5、versionName 0.4.1、arm64-v8a、无 INTERNET；`adb push` + `pm install -r -t` 在真机（25079RPDCC / Android 17）覆盖安装并冷启动 `MainActivity` 驻留前台 |
 | Linux x86_64 ELF | ✅ Zig 交叉编译成功，ELF64 x86_64，glibc 需求 ≤2.28 |
 | Linux ARM64 ELF | ✅ Zig 交叉编译成功（`-DGGML_CPU_REPACK=OFF`），ELF64 AArch64（machine=183） |
