@@ -5,6 +5,9 @@ set(GUI_SOURCES
   mainwindow.h
   timelineview.cpp
   timelineview.h
+  ui.cpp
+  ui.h
+  ui_strings.inc
 )
 add_executable(echolrc-gui WIN32 ${GUI_SOURCES})
 target_link_libraries(echolrc-gui PRIVATE asrservice asrcore Qt6::Widgets Qt6::Multimedia)

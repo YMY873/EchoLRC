@@ -8,6 +8,7 @@
 #include <QMediaPlayer>
 #include <memory>
 
+class QAction;
 class QAudioOutput;
 class QCheckBox;
 class QComboBox;
@@ -20,6 +21,7 @@ class QSlider;
 class QSpinBox;
 class QTableWidget;
 class QTimer;
+class QSplitter;
 class TimelineView;
 
 class MainWindow : public QMainWindow {
@@ -60,6 +62,9 @@ private slots:
     void onDiagnostics();
     void onAbout();
     void onEngineChanged();
+    void onLanguageChanged(int index);
+    void onThemeChanged(int index);
+    void onToggleLogging(bool enabled);
     void refreshModels();
 
 private:
@@ -81,6 +86,10 @@ private:
     std::string defaultModelPath() const;
     QString defaultModelForEngine(echolrc::Engine eng) const;
     echolrc::Engine selectedEngine() const;
+    void applyTheme(const QString &theme);
+    void setUiLanguage(const QString &lang);
+    void saveCurrentConfig();
+    void rebuildUiForLanguage();
 
     echolrc::TaskQueue queue_;
     echolrc::QueueSnapshot lastSnapshot_;
@@ -104,6 +113,12 @@ private:
     QSpinBox *threadsSpin_ = nullptr;
     QSpinBox *maxCharsSpin_ = nullptr;
     QDoubleSpinBox *offsetSpin_ = nullptr;
+    QComboBox *uiLangCombo_ = nullptr;
+    QComboBox *themeCombo_ = nullptr;
+    QAction *logAction_ = nullptr;
+    QSplitter *mainSplit_ = nullptr;
+    QString uiTheme_ = QStringLiteral("dark");
+    bool pendingStartupTheme_ = false;
     QCheckBox *fmtLrc_ = nullptr;
     QCheckBox *fmtSrt_ = nullptr;
     QCheckBox *fmtVtt_ = nullptr;

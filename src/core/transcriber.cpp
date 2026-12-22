@@ -1,5 +1,6 @@
 // 语音识别管线：FFmpeg 标准化 → 可选人声分离/降噪 → 分块 → whisper.cpp → 时间轴校正
 #include "echolrc/echolrc.h"
+#include "echolrc/log.hpp"
 
 #include "transcribe_internal.h"
 #include "echolrc/sherpa_engine.h"
@@ -96,11 +97,13 @@ PreparedAudio prepareAudio(const std::string &audioPath, const TranscribeOptions
     std::error_code ec;
     if (!fs::exists(fs::u8path(audioPath), ec)) {
         prep.error = "音频文件不存在: " + audioPath;
+        logError("transcribe", prep.error);
         return prep;
     }
     const std::string ffmpeg = options.ffmpegPath.empty() ? findFfmpeg() : options.ffmpegPath;
     if (ffmpeg.empty()) {
         prep.error = "未找到 FFmpeg。请安装 FFmpeg 并加入 PATH，或在配置中设置 ffmpegPath。";
+        logError("transcribe", prep.error);
         return prep;
     }
     // 临时目录：系统临时目录下的 echolrc-<pid>-<time>
@@ -129,6 +132,7 @@ PreparedAudio prepareAudio(const std::string &audioPath, const TranscribeOptions
         ec = ec2;
     }
     prep.tempDir = true;
+    logDebug("transcribe", "临时目录: " + tmpRoot.u8string() + "；FFmpeg: " + ffmpeg);
 
     std::string sourceForAsr = audioPath;
 

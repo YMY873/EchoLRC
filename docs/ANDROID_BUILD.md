@@ -1,206 +1,106 @@
-# EchoLRC Android 构建与开发指南
+# EchoLRC Android 构建说明（中文）
 
-本文档说明如何从源码构建 Android 版 EchoLRC（Java UI + JNI C++ 核心 + 本地 whisper.cpp + 本地 FFmpeg 解码），以及如何重新打包原生库与签名。
+本文档说明如何从源码构建 EchoLRC Android 版。**只提供中文版。**
 
-## 1. 结构
+## 0. 发布产物与签名（v0.4.0 起）
 
-```
-android/
-├─ settings.gradle.kts / build.gradle.kts / gradle.properties
-├─ gradlew / gradlew.bat / gradle/wrapper/gradle-wrapper.{jar,properties}   Gradle 9.8.1
-├─ local.properties                 sdk.dir=...（本地生成，不入库）
-└─ app/
-   ├─ build.gradle.kts              AGP 9.4.1，compileSdk 37，minSdk 26，targetSdk 36，arm64-v8a
-   └─ src/main/
-      ├─ AndroidManifest.xml        MainActivity、RecognizeService(dataSync)、LyricsEditActivity；无 INTERNET
-      ├─ java/com/lymemm/echolrc/
-      │   ├─ EchoApp.java           Application，触发 NativeCore 静态加载
-      │   ├─ MainActivity.java      SAF 选音频/模型/导出目录、Spinner/CheckBox 设参、任务列表、调度服务
-      │   ├─ RecognizeService.java  前台服务：复制音频→FFmpeg 解码→whisper.cpp→导出→MP3 标签；暂停/取消；持久化
-      │   ├─ LyricsEditActivity.java 逐句编辑时间与文本，保存后重导
-      │   ├─ TaskAdapter.java       ListView 任务卡（进度、状态、校对/导出/移除）
-      │   ├─ TaskModel.java         任务模型、JSON 持久化（线程安全、读取运行中标记失败）
-      │   ├─ ModelStore.java        私有模型目录、内置模型首次复制、模型分级提示
-      │   ├─ NativeCore.java        JNI：transcribeWav/exportFormats/writeMp3Lyrics/readMp3Lyrics/diagnostics
-      │   ├─ MediaBridge.java       JNI：convertToWav（libavformat 解码）
-      │   ├─ LrcUtils.java          Java 侧 LRC/时间格式解析生成（用于审计编辑）
-      │   └─ WavInfo.java           读取标准 WAV 时长
-      ├─ jni/
-      │   ├─ CMakeLists.txt         JNI 子工程（add_subdirectory 仓库根）
-      │   ├─ echolrc_jni.cpp        核心 JNI 桥
-      │   └─ media_ffmpeg.cpp       FFmpeg 解码/重采样
-      ├─ jniLibs/arm64-v8a/         libasrcore.so, libecholrc_jni.so, libffmpeg.so, libc++_shared.so
-      ├─ assets/models/ggml-tiny-q5_1.bin
-      └─ res/                       layout、drawable、values（strings/colors/themes）、mipmap 图标
+- **发布使用 release 正式签名 APK（非 debuggable）**：
+  `dist/android/EchoLRC-0.4.0-arm64-v8a-release.apk`
+  构建命令：`assembleRelease`（APK Signature Scheme v2/v3；证书 `CN=EchoLRC, OU=Release, O=EchoLRC, C=CN`，RSA 4096）。
+- `debug` 构建仅用于开发调试，**不再作为 Release 资产发布**。
+- 签名密钥库与口令**不提交到仓库**，放在仓库外，通过 Gradle 属性或环境变量传入：
+
+| 变量 / Gradle 属性 | 含义 |
+|---|---|
+| `ECHOLRC_RELEASE_STORE_FILE` / `-PecholrcReleaseStoreFile=` | PKCS12/JKS 密钥库路径（`storeFile`） |
+| `ECHOLRC_RELEASE_STORE_PASSWORD` / `-PecholrcReleaseStorePassword=` | 密钥库口令（`storePassword`） |
+| `ECHOLRC_RELEASE_KEY_ALIAS` / `-PecholrcReleaseKeyAlias=` | key alias（默认 `echolrc`） |
+| `ECHOLRC_RELEASE_KEY_PASSWORD` / `-PecholrcReleaseKeyPassword=` | key 口令；省略时与 store 口令相同 |
+
+- **缺少签名时 `assembleRelease` 会直接失败**（`build.gradle.kts` 底部 `gradle.taskGraph.whenReady` 守卫），不会回退 debug 密钥、也不会产出未签名的“正式包”。
+- 生成发布密钥库（PowerShell，仓库外执行；口令请自行用密码管理器保存）：
+
+```powershell
+& "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -keystore E:\release_keys\echolrc_release_keystore `
+  -storetype PKCS12 -alias echolrc -keyalg RSA -keysize 4096 -validity 10000 `
+  -dname "CN=EchoLRC, OU=Release, O=EchoLRC, C=CN" -storepass '<口令>' -keypass '<口令>'
 ```
 
-## 2. 环境
-
-| 工具 | 实测 | 备注 |
-|---|---|---|
-| JDK | 25（`C:\Program Files\Java\jdk-25`） | 设置 `JAVA_HOME`；Gradle 9.8.1 支撑 JDK 17+ |
-| Android SDK | `C:\Users\<user>\AppData\Local\Android\Sdk` | `platforms;android-37.0`、`build-tools;36.0.0`（36.1/37 也可）、`platform-tools` |
-| NDK | 27.2.12479018 | 交叉编译 C++ |
-| CMake | 3.30.5（Qt 工具）或 SDK 自带 | 用 NDK 的 `android.toolchain.cmake` |
-| Ninja | 1.12.1 | |
-| Gradle | 9.8.1（wrapper 自动下载到 `~/.gradle/wrapper/dists`） | 需要网络或本地已有分发包；首次解析 Maven 依赖需要网络/代理（之后 `--offline` 可用） |
-| AGP | 9.4.1 | 已在 `android/build.gradle.kts` 和缓存 |
-
-环境变量：
+- 构建（PowerShell）：
 
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\Java\jdk-25"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
-$env:ANDROID_NDK_HOME = "$env:ANDROID_HOME\ndk\27.2.12479018"
+$env:ECHOLRC_RELEASE_STORE_FILE = "E:\release_keys\echolrc_release_keystore"
+$env:ECHOLRC_RELEASE_STORE_PASSWORD = "<口令>"
+$env:ECHOLRC_RELEASE_KEY_ALIAS = "echolrc"
+$env:ECHOLRC_RELEASE_KEY_PASSWORD = "<口令>"
+# 离线环境若未缓存 lint-gradle，可跳过 lint 相关任务（本机用此方式）：
+java.exe -Xmx2048m -cp gradle\wrapper\gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain `
+  --offline --no-daemon assembleRelease -x lintVitalAnalyzeRelease -x lintVitalRelease
 ```
 
-`android/local.properties`：
+> 若联网且可解析 `com.android.tools.lint:lint-gradle`，直接 `.\gradlew.bat assembleRelease` 即可，不必跳过 lint。
 
-```properties
-sdk.dir=C:/Users/<user>/AppData/Local/Android/Sdk
-```
-
-## 3. 第三方输入
-
-| 输入 | 来源 | 位置 |
-|---|---|---|
-| whisper.cpp/ggml 源码 | 仓库 | `third_party/whisper.cpp` |
-| TagLib 2.1.1、utfcpp、nlohmann/json | 仓库 | `third_party/` |
-| FFmpeg 头文件与 libffmpeg.so | hzw1199/Android-FFmpeg-Prebuilt `ffmpeg-8.0.1`，LibreOffice LGPL 构建（`--disable-gpl --disable-nonfree`，AArch64，16KB 页对齐，含 MediaCodec），经 `llvm-strip --strip-unneeded` 从 73.8 MB 到 14.7 MB | `third_party/ffmpeg-android/include`、`third_party/ffmpeg-android/lib/libffmpeg.so` |
-| libc++_shared.so | NDK r27 `toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so` | `jniLibs/arm64-v8a/` |
-| tiny 模型 | whisper.cpp 官方 `ggml-tiny-q5_1.bin` | `resources/models/` 与 `android/app/src/main/assets/models/` |
-
-更新 FFmpeg 时：替换 `third_party/ffmpeg-android/include`、`lib/libffmpeg.so`。若 FFmpeg 构建依赖额外库（当前仅 `libc++_shared.so`、`libm/libz/libdl/liblog/libandroid/libmediandk` 等系统库），在 JNI CMake 链接中补上。
-
-## 4. 构建原生库（JNI）
-
-```powershell
-$ndk = "$env:ANDROID_HOME\ndk\27.2.12479018"
-cmake -S android\app\src\main\jni -B build-android-jni -G Ninja `
-  -DCMAKE_TOOLCHAIN_FILE="$ndk\build\cmake\android.toolchain.cmake" `
-  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
-cmake --build build-android-jni -j 8
-```
-
-- 使用仓库根 `CMakeLists.txt` 构建 `asrcore` 为共享库 → `build-android-jni/echolrc-core/libasrcore.so`（26.1 MB，内含 whisper.cpp、ggml、TagLib、utfcpp、json）；`libecholrc_jni.so`（0.7 MB）。
-- `android/app/src/main/jni/CMakeLists.txt` 使用 `add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../../../.. ...)` 和 `ECHOLRC_ANDROID_SHARED=ON`，并链接 `third_party/ffmpeg-android/lib/libffmpeg.so` 为共享库（只读数据和代码）。
-- 将生成物复制到 `android/app/src/main/jniLibs/arm64-v8a/`：
-
-```powershell
-Copy-Item build-android-jni\echolrc-core\libasrcore.so android\app\src\main\jniLibs\arm64-v8a\
-Copy-Item build-android-jni\libecholrc_jni.so android\app\src\main\jniLibs\arm64-v8a\
-Copy-Item third_party\ffmpeg-android\lib\libffmpeg.so android\app\src\main\jniLibs\arm64-v8a\
-Copy-Item "$ndk\toolchains\llvm\prebuilt\windows-x86_64\sysroot\usr\lib\aarch64-linux-android\libc++_shared.so" android\app\src\main\jniLibs\arm64-v8a\
-Copy-Item resources\models\ggml-tiny-q5_1.bin android\app\src\main\assets\models\
-```
-
-检查：
-
-```powershell
-$nm = "$ndk\toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-nm.exe"
-& $nm -D build-android-jni\libecholrc_jni.so | Select-String "Java_com_lymemm_echolrc"
-# Java_com_lymemm_echolrc_MediaBridge_convertToWav / NativeCore_{diagnostics,exportFormats,readMp3Lyrics,transcribeWav,writeMp3Lyrics}
-```
-
-JNI 函数签名（`NativeCore`）：
-
-| Java native | 返回 | 说明 |
-|---|---|---|
-| `transcribeWav(wavPath, modelPath, language, threads, useGpu, maxChars, offset, ProgressListener)` | JSON | 用 `transcribeStandardWav`；ProgressListener 回调 `onProgress(int,String)` 映射到 10..97%。JSON：`{ok,error,duration,elapsed,language,engine,segments:[{start,end,text}]}` |
-| `exportFormats(lrcText, audioName, outDir, formatsCsv, offset)` | JSON | 解析 LRC → 写所选格式到 `outDir`；`{ok,error,files[]}` |
-| `writeMp3Lyrics(mp3Path, lrcText, backup)` | JSON | USLT+SYLT 写入；`{ok,error}` |
-| `readMp3Lyrics(mp3Path)` | JSON | `{hasUslt,hasSylt,usltText,syltCount,error}` |
-| `diagnostics()` | JSON | `{version,platform,whisperEnabled,taglibEnabled,cpuThreads}` |
-| `MediaBridge.convertToWav(input, outputWav)` | String | 空=成功，否则中文错误 |
-
-## 5. 构建 APK
-
-**重要：路径**。`gradlew.bat` 对含 `&`/中文的路径解析失败（测试时出现 `'...\android\' is not recognized` 与 `Unable to access jarfile ...gradle-wrapper.jar`）。把 `android/` 复制到 ASCII 路径构建（这也避免 Gradle/NDK 在路径编码上的问题）：
-
-```powershell
-robocopy android E:\android_build /MIR /XD build .gradle
-cd E:\android_build
-.\gradlew.bat --no-daemon assembleDebug
-```
-
-- 首次需要在线解析依赖；本机通过设置 JVM 代理（Clash 127.0.0.1:7897）：
-
-```powershell
-$env:GRADLE_OPTS = "-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=7897 -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897"
-.\gradlew.bat --no-daemon assembleDebug
-```
-
-- 依赖齐全后可用 `--offline`。注意：如果之前只用过旧依赖缓存，`--offline` 可能报 `No cached version of androidx.compose.runtime:runtime-annotation:1.9.0`（`activity:1.12.4 → navigationevent:1.0.2` 的传递依赖）——不要盲目离线，联网一次让 Gradle 缓存补齐；或把 `androidx.activity` 换成缓存完整的旧版本（需自行验证 API 兼容）。
-- 构建输出：`app/build/outputs/apk/debug/app-debug.apk`（本机 53.3 MB）。
-- 复制并重命名：`dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk`。
-
-### 签名
-
-- 当前 `android/app/build.gradle.kts` 的 release 也指向 debug signingConfig，`assembleDebug` 即使用 Android 自动生成的 debug keystore（`%USERPROFILE%\.android\debug.keystore`，口令通常为 `android`，alias `androiddebugkey`）。
-- 发布版请添加自己的 keystore，不要提交到仓库：
-
-```kotlin
-android {
-  signingConfigs {
-    create("release") {
-      storeFile = file(System.getenv("ECHOLRC_KEYSTORE") ?: "release.keystore")
-      storePassword = System.getenv("ECHOLRC_STORE_PASSWORD")
-      keyAlias = System.getenv("ECHOLRC_KEY_ALIAS")
-      keyPassword = System.getenv("ECHOLRC_KEY_PASSWORD")
-    }
-  }
-  buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("release") } }
-}
-```
-
-```powershell
-.\gradlew.bat assembleRelease
-$bt = "$env:ANDROID_HOME\build-tools\36.0.0"
-& "$bt\zipalign.exe" -f -p 4 app\build\outputs\apk\release\app-release-unsigned.apk aligned.apk
-& "$bt\apksigner.bat" sign --ks release.keystore --out EchoLRC-0.4.0-arm64-v8a.apk aligned.apk
-& "$bt\apksigner.bat" verify --print-certs EchoLRC-0.4.0-arm64-v8a.apk
-```
-
-### 静态校验
+- 产物：`app/build/outputs/apk/release/app-release.apk`（本机 61,094,819 字节）。
+- 验证并重命名：
 
 ```powershell
 $bt = "$env:ANDROID_HOME\build-tools\36.0.0"
-& "$bt\aapt.exe" dump badging app\build\outputs\apk\debug\app-debug.apk | Select-String "package:|sdkVersion|targetSdkVersion|uses-permission|native-code|application-label"
-& "$bt\apksigner.bat" verify --print-certs app\build\outputs\apk\debug\app-debug.apk
-# 检查无 INTERNET：
-& "$bt\aapt.exe" dump permissions app\build\outputs\apk\debug\app-debug.apk | Select-String INTERNET
+& "$bt\apksigner.bat" verify --verbose --print-certs app\build\outputs\apk\release\app-release.apk   # v2/v3 true，非 v1；证书 DN 为 EchoLRC Release
+& "$bt\aapt.exe" dump badging app\build\outputs\apk\release\app-release.apk | Select-String "package:|sdkVersion|targetSdkVersion|uses-permission|native-code"   # 无 debuggable；无 INTERNET
+Copy-Item app\build\outputs\apk\release\app-release.apk ..\..\dist\android\EchoLRC-0.4.0-arm64-v8a-release.apk
 ```
 
-本机 badging 结果：package `com.lymemm.echolrc`，versionCode 4 / versionName 0.4.0，minSdk 26，targetSdk 36，native-code `arm64-v8a`，权限仅 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`、AndroidX 内部 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`。APK 内含 `lib/arm64-v8a/{libasrcore.so,libecholrc_jni.so,libffmpeg.so,libc++_shared.so}` 和 `assets/models/ggml-tiny-q5_1.bin`。
+- **升级注意**：正式签名与旧 debug 签名不同，已安装旧 debug 版的设备不能直接覆盖安装，需先卸载旧版；正式版之后可正常覆盖升级。发布密钥库务必离线备份——丢失后无法为已安装用户提供覆盖升级包。
 
-## 6. 运行时行为与限制
+## 1. 前置条件
 
-- **模型**：首次启动复制内置 tiny；导入模型从 SAF 选文件到私有 `files/models/`（同名覆盖）。导入 `.onnx` 只会列出，当前引擎不加载。
-- **识别**：`RecognizeService` 在 `workLoop` 串行领取 PENDING 任务，`process()`：
-  1. 复制 SAF/路径音频到 `files/work/<id>/source.<ext>`；
-  2. `MediaBridge.convertToWav` 解码为 16k mono s16 WAV（进度 5%）；
-  3. `WavInfo.durationSeconds`；
-  4. `NativeCore.transcribeWav(..., opts.modelPath, opts.language, threads=min(CPU,6), useGpu=false, maxChars=0, offset=0, listener)`；
-  5. `LrcUtils.fromJson` → `LrcUtils.toLrc`（`[ti:标题] [by:EchoLRC]`）；
-  6. `NativeCore.exportFormats` 写 `files/output/<id>/<标题>.<fmt>`（LRC/SRT/VTT/TXT）；
-  7. 若 `embedMp3 && isMp3` → `NativeCore.writeMp3Lyrics(私有副本, lrc, backup=true)`（写私有 MP3 副本，不触碰原 SAF 文件）；其它格式给出跳过提示。
-- **导出到 SAF**：`MainActivity.exportSelectedTask` 重新调用 `exportFormats` 到私有目录再把文件流式写入用户选中的目录（`DocumentFile.createFile`）。覆写同名文件：Android 的 `createFile` 可能自动改名或返回已存在文件；若出现重复导出请用系统文件管理器处理。开启 MP3 内嵌时，同时导出 `<标题>.tagged.mp3`（含 USLT+SYLT 的副本）。
-- **线程**：`RecognizeService.snapshot()` 在 `GLOBAL` 锁内复制任务字段到新 `TaskModel`，列表/详情不直接持有工作线程对象；`updateLrcAndExport` 同样通过快照 + 原生调用，避免先读旧字段（已知竞态已修正）。持久化在 `GLOBAL` 内以临时文件覆盖写入 `tasks.json`。
-- **进程被杀**：`TaskModel.loadAll` 将 RUNNING 标记为 FAILED 并写明原因；已完成任务与结果 JSON 保留。
-- **前台服务**：Android 14+ 需要 `foregroundServiceType="dataSync"`，已在 Manifest 与 `startForeground(id, notification)` 默认类型下运行（本机未在 Android 14+ 真机验证；如系统报缺类型，请为 `startForeground` 调用添加 type 参数 `ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC`）。
-- **通知**：Android 13+ `POST_NOTIFICATIONS` 是运行时权限；`startRecognition` 会请求一次，拒绝不影响前台服务。
-- **深色主题**：`Theme.Material3.Dark.NoActionBar`、`values-night` 同色；强制深色。按钮使用自定义 `bg_button_*` drawable 而非 Material 阴影，因此 `<Button>` 在 AppCompat 上样式稳定。
+- Android SDK（platform 37，build-tools 36.0.0），NDK 27.2.12479018，JDK 25（`C:\Program Files\Java\jdk-25`）
+- Gradle 9.8.1 离线缓存（`~/.gradle`；本机使用 wrapper jar 直接运行）
+- **把 `android/` 复制到纯 ASCII 路径再构建**（Gradle wrapper 与 NDK 对含中文/`&` 的路径解析有问题）：
 
-## 7. 未在 Android 设备上验证的项目
+```powershell
+robocopy android E:\_android_build /MIR /XD build .gradle
+```
 
-- 真机/模拟器上的 UI 布局、SAF 选择、识别、前台服务、导出。
-- MediaCodec/FFmpeg 对特定编码的 M4A/FLAC 解码。
-- 长音频（>5 分钟）未在 Android 上分块（JNI `transcribeStandardWav` 直接传入全 WAV；内存与时间随音频线性增长，长音频建议桌面处理或后续加入分块）。
-- 本机 Gradle 环境为 JDK 25；若在 Android Studio 预览/模拟器上遇到工具链版本问题，请使用 JDK 17 或 21 LTS。
+## 2. 原生库（JNI + 内核）
 
-## 8. 相关文件
+`android/app/src/main/jniLibs/arm64-v8a/` 中跟踪了预编译 `.so`：`libasrcore.so`、`libecholrc_jni.so`、`libffmpeg.so`、`libc++_shared.so`、`libsherpa-onnx-c-api.so`、`libonnxruntime.so`。
 
-- 二进制库的许可：`THIRD_PARTY_NOTICES.md`
-- 打包与签名：本文档 §5、`docs/PACKAGING.md`
-- 原生核心 API：[ARCHITECTURE.md](ARCHITECTURE.md)、`include/echolrc/echolrc.h`
+修改 C++ 核心后重编（在仓库根目录执行）：
+
+```powershell
+cmd /c tools\build-android-jni.cmd
+Copy-Item build-android-jni\echolrc-core\libasrcore.so, build-android-jni\libecholrc_jni.so android\app\src\main\jniLibs\arm64-v8a\ -Force
+```
+
+- CMake 源目录：`android/app/src/main/jni/CMakeLists.txt`（包含核心库、whisper.cpp、TagLib 与日志模块 `src/core/log.cpp`）。
+- 若同时改了 `src/`、`include/`、`CMakeLists.txt`：把仓库根同步到构建副本源码目录后重跑（本机做法：合并到与仓库同级的源码副本再 `tools\build-android-jni.cmd`；本仓库 `android/app/src/main/jniLibs` 里的 `.so` 应始终是刚重编的产物）。
+- sherpa-onnx 运行库来自官方 v1.10.45 Android JNI 预编译包（`jniLibs/arm64-v8a/{libsherpa-onnx-c-api.so,libonnxruntime.so}`）；`NativeCore` 静态块按 `c++_shared → onnxruntime → sherpa-onnx-c-api → asrcore → echolrc_jni` 顺序加载。
+
+## 3. Java 编译、打包与同步资源
+
+修改 Java 后同步源码与资源到构建副本（`E:\_android_build\app\src\main`），再运行 Gradle 任务（见第 0 节）。常用任务：
+
+```powershell
+# 只检查 Java 编译（快速）
+... org.gradle.wrapper.GradleWrapperMain --offline --no-daemon compileDebugJavaWithJavac
+# 正式发布 APK（必须提供正式签名环境变量）
+... org.gradle.wrapper.GradleWrapperMain --offline --no-daemon assembleRelease -x lintVitalAnalyzeRelease -x lintVitalRelease
+```
+
+**同步时注意资源目录**：`android/app/src/main/res/` 含 `values/`（默认中文 + 浅色颜色）、`values-en/`（英文）、`values-night/`（深色颜色 + `bools.xml` window_light_status_bar=true）；不要把 `values-night` 写成 `values-nightbools` 之类的非法目录名。
+
+## 4. 界面语言与主题（本轮新增）
+
+- **语言**：默认简体中文；英文资源在 `res/values-en/strings.xml`。设置入口：主界面顶栏右上「⚙」→「界面语言」→ 简体中文 / English；切换后 Activity `recreate()` 立即生效。Java 中核心/服务写入的中文固定文案通过 `Prefs.msg(context, text)` 按当前语言翻译（不改变持久化状态码，如 `TaskModel.STATE_*` 仍是英文常量）；模型等级/说明（`ModelStore`）同样由 `Prefs.msg` 映射。
+- **深/浅色**：`Theme.Material3.DayNight.NoActionBar` + `values/colors.xml`（浅色）与 `values-night/colors.xml`（深色，JetBrains New UI 配色 `#1E1F22/#2B2D30/#3574F0`）；所有 drawable 使用语义颜色资源。设置入口：「⚙」→「外观主题」→ 深色 / 浅色 / 跟随系统；通过 `AppCompatDelegate.setDefaultNightMode` 应用（存于 `Prefs`：`echolrc_settings/ui_theme`）。
+- **本地日志（默认关闭）**：`AppLog` 默认 `enabled=false`，不创建日志目录、不写任何日志；仅当用户在「⚙」→「本地日志」中开启（`echolrc_settings/logging_enabled=true`）后才写 `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`。旧版本已生成的日志不会自动删除。
+- **布局**：`activity_main.xml` 将主操作（＋音频、开始识别）与次要操作（导入模型、暂停、取消全部、清除已完成）分组并改为全宽主按钮；顶栏与内容区统一用 `@color/surface` 作为顶栏背景并以细线分隔。
+
+## 5. 其它说明
+
+- `Prefs.java` 集中管理语言/主题/日志偏好及 Locale 包装 `Prefs.ui(context)`；`MainActivity` 与 `LyricsEditActivity` 覆写 `attachBaseContext` 使 `getString()` 全部按应用内语言解析（设备系统语言不再影响应用界面文字；默认中文）。
+- 权限仍只有 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`，**无 `INTERNET`**（`aapt dump permissions` 可见）。
+- 本机没有 Android 真机/模拟器，**Android 正式版未做实机安装运行验证**；仅完成 release 构建、`apksigner verify`、`aapt dump badging/xmltree` 静态校验与 Java 编译。

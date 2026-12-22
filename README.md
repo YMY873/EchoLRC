@@ -69,6 +69,8 @@ local resources (user models, audio files, output files)
 | Merge / split lines, auto split long lines | ✅ | merge-next, midpoint split, split by text position, `--max-chars` |
 | Task queue: pause / resume / cancel / clear | ✅ | CLI and desktop queue; Android foreground service queue |
 | Manual model import, switching, tier hints | ✅ | copies into local model library, never downloads |
+| Interface language & light/dark theme | ✅ verified on Windows desktop; Android built only | Top-bar switches (简体中文 / English, Dark / Light / Follow system) apply instantly and persist; JetBrains New UI palette on all platforms |
+| Local logging | ✅ opt-in setting (off by default) | Desktop Settings → Write local logs; CLI `echolrc config set logging=true`; Android Settings → Local logs; no log folder is created by default |
 | Multiple engines | ✅ built in | whisper.cpp built in; sherpa-onnx (C API DLL/.so) and faster-whisper (embedded Python 3.12 + CTranslate2) bundled in the Windows/Linux packages; Android bundles sherpa-onnx too |
 | Optional denoise / loudness normalisation | ✅ | FFmpeg `afftdn` / `loudnorm` |
 | Optional vocal separation | ⚠️ hook only | `separationCommand` config placeholder for a user-provided local Demucs/MDX/UVR command |

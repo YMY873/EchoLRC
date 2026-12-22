@@ -1,4 +1,4 @@
-﻿// 引擎信息、模型分级、设备适配与配置读写
+// 引擎信息、模型分级、设备适配与配置读写
 #include "echolrc/echolrc.h"
 
 #include "nlohmann/json.hpp"
@@ -528,6 +528,7 @@ Config loadConfig(const std::string &path, std::string *error) {
         if (j.contains("threads")) config.threads = j.value("threads", 0);
         if (j.contains("offsetSeconds")) config.offsetSeconds = j.value("offsetSeconds", 0.0);
         if (j.contains("maxSegmentChars")) config.maxSegmentChars = j.value("maxSegmentChars", 0);
+        if (j.contains("logging")) config.logging = j.value("logging", false);
     } catch (const std::exception &ex) {
         if (error) *error = std::string("配置文件解析失败: ") + ex.what();
     }
@@ -552,6 +553,7 @@ bool saveConfig(const std::string &path, const Config &config, std::string *erro
     j["threads"] = config.threads;
     j["offsetSeconds"] = config.offsetSeconds;
     j["maxSegmentChars"] = config.maxSegmentChars;
+    j["logging"] = config.logging;
     return writeTextFile(path, j.dump(2) + "\n", error);
 }
 

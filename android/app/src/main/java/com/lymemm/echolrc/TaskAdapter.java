@@ -24,7 +24,7 @@ public class TaskAdapter extends BaseAdapter {
     private final Listener listener;
 
     public TaskAdapter(Context context, List<TaskModel> tasks, Listener listener) {
-        this.context = context;
+        this.context = Prefs.ui(context);
         this.tasks = tasks;
         this.listener = listener;
     }
@@ -48,25 +48,25 @@ public class TaskAdapter extends BaseAdapter {
         Button delete = v.findViewById(R.id.itemDelete);
 
         name.setText(t.displayName);
-        message.setText(t.message == null ? "" : t.message);
+        message.setText(Prefs.msg(context, t.message == null ? "" : t.message));
         progress.setProgress(Math.max(0, Math.min(100, t.progress)));
-        int color = 0xFF8FB8FF;
+        int color = context.getColor(R.color.status_pending);
         switch (t.state) {
             case TaskModel.STATE_RUNNING:
                 state.setText(context.getString(R.string.status_running, t.progress));
-                color = 0xFFFFD27D;
+                color = context.getColor(R.color.status_running);
                 break;
             case TaskModel.STATE_DONE:
                 state.setText(context.getString(R.string.status_done, LrcUtils.parseLrc(t.lrcText).size()));
-                color = 0xFF7FE0A6;
+                color = context.getColor(R.color.status_done);
                 break;
             case TaskModel.STATE_FAILED:
                 state.setText(R.string.status_failed);
-                color = 0xFFFF8A8A;
+                color = context.getColor(R.color.status_failed);
                 break;
             case TaskModel.STATE_CANCELLED:
                 state.setText(R.string.status_cancelled);
-                color = 0xFF8A9BB5;
+                color = context.getColor(R.color.status_cancelled);
                 break;
             default:
                 state.setText(R.string.status_pending);

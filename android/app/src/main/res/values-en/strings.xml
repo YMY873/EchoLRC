@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EchoLRC</string>
+    <string name="app_subtitle">Offline audio transcription &amp; lyrics · fully local</string>
+    <string name="offline_badge">● No network permission</string>
+    <string name="settings">Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_language">Interface language</string>
+    <string name="settings_language_hint">Only changes the UI language, not the spoken language to transcribe.</string>
+    <string name="settings_theme">Appearance</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_auto">Follow system</string>
+    <string name="settings_logging">Write local logs (off by default)</string>
+    <string name="settings_logging_desc">When enabled, diagnostic logs are written to Download/EchoLRC-Logs. Off by default; logs stay on this device only.</string>
+    <string name="settings_close">Close</string>
+    <string name="settings_log_enabled">Local logging enabled</string>
+    <string name="settings_log_disabled">Local logging disabled</string>
+    <string name="language_zh">简体中文</string>
+    <string name="language_en">English</string>
+
+    <string name="section_settings">Transcription settings (all local models, your choice)</string>
+    <string name="label_model">Local model</string>
+    <string name="label_language">Spoken language</string>
+    <string name="label_formats">Export formats</string>
+    <string name="embed_mp3_short">Embed lyrics in MP3</string>
+    <string name="model_hint_placeholder">Models are stored in the app-private folder. Import ggml-*.bin, ONNX models or a model-pack ZIP with “Import model”.</string>
+    <string name="device_advice_placeholder">Device advice: tiny / base are suitable for phones; large series are not recommended.</string>
+
+    <string name="add_audio">＋ Audio</string>
+    <string name="import_model">Import model</string>
+    <string name="start_recognition">▶ Start transcription</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="cancel_all">Cancel all</string>
+    <string name="clear_finished">Clear finished</string>
+    <string name="task_list_header">Tasks (tap a task to view lyrics, proofread and export)</string>
+    <string name="empty_hint">No tasks yet.\nTap “＋ Audio” to pick MP3 / WAV / FLAC / M4A files.\nProofread the result and export LRC / SRT / VTT / TXT.\nMP3 can embed ID3v2 USLT + SYLT lyrics tags.</string>
+    <string name="privacy_footer">No network permission · no account · no telemetry · nothing uploaded\nTranscription runs in a foreground service, so the queue continues when you leave the app</string>
+
+    <string name="edit_lrc">Edit lyrics</string>
+    <string name="export_to_folder">Export to folder</string>
+    <string name="remove">Remove</string>
+    <string name="status_pending">Waiting</string>
+    <string name="status_running">Transcribing %1$d%%</string>
+    <string name="status_done">Done · %1$d segments</string>
+    <string name="status_failed">Failed</string>
+    <string name="status_cancelled">Cancelled</string>
+
+    <string name="toast_no_tasks">No tasks to transcribe — add audio first</string>
+    <string name="toast_no_model">No usable model yet — tap “Import model” to import a ggml-*.bin or ONNX model</string>
+    <string name="toast_no_files">No files selected</string>
+    <string name="toast_imported_model">Imported model: %1$s (saved to the private folder only)</string>
+    <string name="toast_import_failed">Import failed: cannot read the selected file or it is not a valid model</string>
+    <string name="toast_paused">Paused: no new task will be taken after the current segment</string>
+    <string name="toast_resumed">Continuing the queue</string>
+    <string name="toast_clear_confirm">Clear finished, failed and cancelled tasks?</string>
+    <string name="toast_clear_done">Finished tasks cleared</string>
+    <string name="toast_export_done">Exported %1$d files to the selected folder</string>
+    <string name="toast_export_failed">Export failed: %1$s</string>
+    <string name="toast_saved">Edits saved and re-exported</string>
+    <string name="toast_embed_failed">Text exported, but writing MP3 lyrics tags failed: %1$s</string>
+    <string name="toast_task_running">This task is being transcribed; wait until it finishes</string>
+
+    <string name="dialog_editor_title">Proofread lyrics &amp; timeline</string>
+    <string name="editor_hint">One line per segment: [mm:ss.xx]Lyrics text. Edit times or text, add or remove lines; saving re-exports automatically.</string>
+    <string name="editor_save">Save &amp; re-export</string>
+    <string name="editor_cancel">Cancel</string>
+    <string name="editor_no_mp3">This task is %1$s; embedded MP3 lyrics only support MP3, so only text files will be exported.</string>
+    <string name="editor_embed_note">MP3 lyrics embedding is on: writes USLT (plain lyrics) and SYLT (synchronised lyrics) and backs up the original copy.</string>
+
+    <string name="dialog_export_title">Export to folder</string>
+    <string name="export_working">Exporting to the selected folder…</string>
+    <string name="format_all">All (LRC+SRT+VTT+TXT)</string>
+    <string name="format_lrc">LRC only</string>
+    <string name="format_lrc_srt">LRC + SRT</string>
+    <string name="format_lrc_srt_vtt">LRC + SRT + VTT</string>
+    <string name="format_txt">TXT</string>
+    <string name="lang_auto">Auto detect</string>
+</resources>

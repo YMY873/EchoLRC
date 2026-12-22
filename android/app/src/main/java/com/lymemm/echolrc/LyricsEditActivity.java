@@ -24,6 +24,11 @@ import java.util.List;
 
 /** 歌词校对界面：逐句编辑时间与文本，保存后重新导出并写入 MP3 歌词标签。 */
 public class LyricsEditActivity extends AppCompatActivity {
+    @Override
+    protected void attachBaseContext(android.content.Context newBase) {
+        super.attachBaseContext(Prefs.ui(newBase));
+    }
+
     public static final String EXTRA_TASK_ID = "taskId";
 
     private static class Row {
@@ -83,7 +88,7 @@ public class LyricsEditActivity extends AppCompatActivity {
     private void loadRows() {
         TaskModel task = RecognizeService.findTask(this, taskId);
         if (task == null) return;
-        header.setText(task.displayName + "  ·  共 " + LrcUtils.parseLrc(task.lrcText).size() + " 句");
+        header.setText(task.displayName + Prefs.msg(this,"  ·  共 ") + LrcUtils.parseLrc(task.lrcText).size() + Prefs.msg(this," 句"));
         listLayout.removeAllViews();
         rows.clear();
         // 解析每行原始 LRC（保留时间精度）
@@ -131,7 +136,7 @@ public class LyricsEditActivity extends AppCompatActivity {
         etText.setTextSize(14);
         etText.setBackgroundResource(R.drawable.bg_input);
         etText.setPadding(14, 14, 14, 14);
-        etText.setHint("歌词文本");
+        etText.setHint(Prefs.msg(this,"歌词文本"));
         etText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         etText.setMaxLines(3);
         LinearLayout.LayoutParams lpText = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -169,13 +174,13 @@ public class LyricsEditActivity extends AppCompatActivity {
             String ts = row.time.getText().toString().trim().replace("[", "").replace("]", "");
             Double t = LrcUtils.parseTime(ts);
             if (t == null || t < 0) {
-                Toast.makeText(this, "时间格式不正确：" + ts + "（应为 mm:ss.xx 或 hh:mm:ss）", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Prefs.msg(this,"时间格式不正确：") + ts + Prefs.msg(this,"（应为 mm:ss.xx 或 hh:mm:ss）"), Toast.LENGTH_LONG).show();
                 return;
             }
             segments.add(new LrcUtils.Segment(t, 0, text));
         }
         if (segments.isEmpty()) {
-            Toast.makeText(this, "至少保留一句歌词", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Prefs.msg(this,"至少保留一句歌词"), Toast.LENGTH_SHORT).show();
             return;
         }
         segments.sort((a, b) -> Double.compare(a.start, b.start));
@@ -193,7 +198,7 @@ public class LyricsEditActivity extends AppCompatActivity {
         } else if (!embedError.isEmpty()) {
             Toast.makeText(this, getString(R.string.toast_embed_failed, embedError), Toast.LENGTH_LONG).show();
         } else {
-            Toast.makeText(this, "保存失败", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, Prefs.msg(this,"保存失败"), Toast.LENGTH_LONG).show();
         }
         finish();
     }

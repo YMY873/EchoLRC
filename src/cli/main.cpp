@@ -1,5 +1,6 @@
 // echolrc-cli：命令行版本 MVP（单文件/批量识别、LRC/SRT/VTT/TXT 导出、MP3 标签、模型管理）
 #include "echolrc/echolrc.h"
+#include "echolrc/log.hpp"
 #include "task_queue.h"
 
 #include <algorithm>
@@ -140,6 +141,7 @@ int cmdDoctor() {
               << "TagLib: " << (d.taglibEnabled ? std::string("已启用 ") + ECHOLRC_TAGLIB_VERSION : std::string("未启用")) << "\n"
               << "FFmpeg: " << (d.ffmpegPath.empty() ? "未找到（请安装并加入 PATH，或设置 --ffmpeg）" : d.ffmpegPath) << "\n"
               << "CPU 逻辑线程: " << d.cpuThreads << "\n";
+    std::cout << "本地日志: " << (Logger::instance().isOpen() ? "已开启（" + Logger::instance().filePath() + "）" : "未开启（默认关闭；在 config set logging=true 或 GUI 设置中开启）") << "\n";
     std::string modelsDir = defaultModelsDir();
     std::cout << "模型目录: " << modelsDir << "\n";
     for (const auto &m : scanModels(modelsDir)) {
@@ -178,7 +180,8 @@ int cmdConfig(const Args &a) {
                   << "\nbackup=" << (c.backup ? "true" : "false") << "\ndenoise=" << (c.denoise ? "true" : "false")
                   << "\nnormalizeLoudness=" << (c.normalizeLoudness ? "true" : "false")
                   << "\ntranslate=" << (c.translate ? "true" : "false") << "\nuseGpu=" << (c.useGpu ? "true" : "false")
-                  << "\nthreads=" << c.threads << "\nmaxSegmentChars=" << c.maxSegmentChars << "\nformats=";
+                  << "\nthreads=" << c.threads << "\nmaxSegmentChars=" << c.maxSegmentChars
+                  << "\nlogging=" << (c.logging ? "true" : "false") << "\nformats=";
         for (std::size_t i = 0; i < c.formats.size(); ++i) std::cout << (i ? "," : "") << c.formats[i];
         std::cout << "\n";
         return 0;
@@ -212,6 +215,7 @@ int cmdConfig(const Args &a) {
             else if (k == "useGpu") c.useGpu = (v == "true" || v == "1");
             else if (k == "threads") c.threads = std::atoi(v.c_str());
             else if (k == "maxSegmentChars") c.maxSegmentChars = std::atoi(v.c_str());
+            else if (k == "logging") c.logging = (v == "true" || v == "1");
             else { std::cerr << "未知配置项: " << k << "\n"; return 2; }
         }
         std::string err;
@@ -491,6 +495,16 @@ int runBatch(const std::string &folder, const Args &a, const Config &config) {
 
 int main(int argc, char **argv) {
     enableUtf8Console();
+    // 本地日志默认关闭：仅当配置文件 logging=true（`echolrc config set logging=true`）或显式设置 ECHOLRC_LOG_DIR 时才写出日志文件
+    {
+        // 只有设置项 logging=true 才写日志；ECHOLRC_LOG_DIR 仅覆盖日志目录，不再隐式开启日志
+        const Config cfg = loadConfig(defaultConfigPath());
+        if (cfg.logging) {
+            Logger &logger = Logger::instance();
+            if (openDefaultLog("cli").empty()) std::cerr << "日志初始化失败: " << logger.lastError() << "\n";
+            else if (argc > 1) logInfo("cli", std::string("命令: echolrc ") + argv[1]);
+        }
+    }
     if (argc < 2) {
         printUsage();
         return 2;

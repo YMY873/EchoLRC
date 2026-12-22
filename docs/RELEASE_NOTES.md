@@ -2,9 +2,9 @@
 
 发布日期：2026-12-22 · 许可：GPL-3.0-or-later
 
-## 本轮更新（v0.4.0 重新发布第四版）
+## 本轮更新（v0.4.0 重新发布第五版）
 
-1. **全平台移除日志组件**（沿用上一轮已推送回退）：Windows / Linux / Android 二进制、APK 与文档中均无 `Logger`/`AppLog`/JNI 日志 sink，不再生成 `EchoLRC-Logs`。
+1. **本地日志改为“设置项，默认关闭”**：恢复三端本地日志组件（`include/echolrc/log.hpp`、`src/core/log.cpp`、`AppLog.java`、JNI sink 与 `Logger` 设置持久化），但**默认不创建目录、不写任何日志**。显式开启方式：桌面 GUI **设置(&S) → 写入本地日志（默认关闭）**（勾选后按天写 `<桌面>/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`）；CLI `echolrc config set logging=true`（`ECHOLRC_LOG_DIR` 仅覆盖目录，不再隐式开启）；Android 顶栏「⚙」→「本地日志」（开启后写 `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`，SharedPreferences `echolrc_settings/logging_enabled`）。关闭时不产生日志目录；日志仅本机保存，不联网，用户可随时关闭。
 2. **Windows 安装器默认申请管理员权限**：`RequestExecutionLevel admin`（manifest `requireAdministrator`），默认安装到 `%ProgramFiles%\EchoLRC`，桌面/开始菜单/右键菜单/卸载注册表为全机级（`SetShellVarContext all`，写入 HKLM）。根因已由用户确认是缺少管理员权限。
 3. **全平台内置所有 ASR 推理引擎与运行时**（均随安装包分发）：
    - **whisper.cpp**：C/C++ 原生静态链接（三端，内置 `ggml-tiny-q5_1.bin` 约 31 MB 开箱可用）。
@@ -17,6 +17,17 @@
    - 新增 `echolrc import <文件或目录>`（原始下载格式自动归组、重复导入幂等）、`echolrc import-pack <zip>` 与 GUI「导入解压后的模型文件夹…」。
    - **未内置大型模型权重**：这是按用户“大模型不进安装包、Release 放直链清单”的要求，不是能力缺失；所有模型可由官方直链下载后直接用软件导入使用（详见 `docs/MODEL_DOWNLOADS.md`）。
    - 发布时 Release 网格不再附带大型模型 ZIP；`MODEL_DOWNLOADS.md` 是本轮新增文本资产。
+
+## v0.4.0 第五版：界面、语言、主题与 Android 正式版（本轮新增）
+
+- **Android 正式签名 release 包**：`dist/android/EchoLRC-0.4.0-arm64-v8a-release.apk`（61,094,819 字节），`assembleRelease`、v2+v3 签名、**非 debuggable**、去掉调试符号；证书 `CN=EchoLRC, OU=Release, O=EchoLRC, C=CN`（RSA 4096，有效期 10,000 天）。签名密钥库保存在仓库外，**不提交、不放进 Release**；旧的 debug 签名 APK 已被 release 资产替换（从 debug 版升级需先卸载一次）。
+- **桌面 GUI 界面重设计（JetBrains New UI 风格）**：顶栏与工作区同底色（深色 `#1E1F22` / 面板 `#2B2D30` / 强调色 `#3574F0`；浅色 `#F7F8FA` / `#FFFFFF` / `#3574F0`）；左侧任务队列为工具窗口风格，参数卡片、播放器条、时间轴、歌词表分区明确；主按钮（＋音频、▶开始识别）蓝底独立，次操作（导入模型、暂停、清空、移除等）分组不拥挤；按钮/输入框统一 6–8px 圆角、细边框、扁平配色。
+- **桌面 GUI 中/英文切换**：顶栏右侧“界面语言（简体中文 / English）”与菜单 **设置 → 界面语言**，即时切换菜单、顶栏、面板、提示、对话框、导入结果、诊断/关于与时间轴提示，选择写入 QSettings 持久化（`ui/language`）。启动参数 `--ui-lang zh|en` 可临时覆盖。中文字符串通过 `src/gui/ui.cpp` 内 170+ 条翻译表（`ui_strings.inc`）映射为英文。
+- **桌面 GUI 深/浅主题**：顶栏右侧“外观主题（深色 / 浅色 / 跟随系统）”、菜单 **设置 → 外观主题**；切换立即刷新 QSS、调色板、任务状态色与时间轴自绘配色（`ui::color(Tone)` 语义色），并写入 QSettings（`ui/theme`）重启保持。“跟随系统”在 Qt 6.5+ 读取 `QStyleHints::colorScheme()`（Windows/Linux 桌面原生深浅色、Wayland 下由 compositor 提供）。启动参数 `--ui-theme dark|light` 可临时覆盖。
+- **Linux Wayland 适配**（`src/gui/main.cpp`）：`setDesktopFileName("echolrc")` 提供正确的 Wayland app_id；分数缩放取整策略 `PassThrough`；原生 Wayland 平台插件（`QT_QPA_PLATFORM=wayland`）优先；`ECHOLRC_QT_PLATFORM=xcb` 可在不显式设 `QT_QPA_PLATFORM` 时一键回退 XWayland；Linux 不强制设置 Windows 专用字体，交给 fontconfig/Qt；Fusion + 应用内 QSS 不受桌面平台主题影响。**详细中文编译说明见 `docs/LINUX_GUI_BUILD.md`，构建脚本 `scripts/linux/build_gui.sh`**（只提供中文版说明）。⚠️ **本机没有可用的 Linux 图形环境/虚拟机，Linux GUI 二进制未在本机构建、未在真实 Wayland 会话上实测**；仅完成了源码层面的 Wayland 适配、脚本和中文文档。Windows 版 GUI 已用离屏平台实测四组（深/浅 × 中/英）截图并通过像素采样核对主题色与切换生效。
+- **Android 深/浅主题与中/英文**：`values/colors.xml`（浅色）与 `values-night/colors.xml`（深色 JetBrains 配色）配对，所有 drawable 改用 `@color/*`；主题 `Theme.Material3.DayNight.NoActionBar` + 状态栏 `windowLightStatusBar` 随日夜变化。顶栏右上「⚙」→ 设置：**界面语言**（简体中文/English，Activity `recreate()` 即时生效）、**外观主题**（深色/浅色/跟随系统，`AppCompatDelegate.setDefaultNightMode`）、**本地日志（默认关闭）**。主界面按钮重新分组（顶行 ＋音频/导入模型；全宽主按钮 ▶ 开始识别；次行 暂停/取消全部/清除已完成），顶栏与内容同色，卡片 8dp 圆角、6dp 按钮圆角。
+- **Windows 安装器/CLI/Linux 包** 已同步重编：Windows 安装包 `EchoLRC-0.4.0-win64-setup.exe`（体积见下方校验/表格）、Linux 4 个 deb/rpm（含恢复后默认关闭的日志模块与中英文日志状态）；CLI 新增 `logging` 配置项（`echolrc config show` 显示 `logging=false`；`echolrc doctor` 显示“本地日志: 未开启（默认关闭…）”）。
+- **验证状态（如实）**：Windows C++ 单测全部通过；GUI 4 组截图实测（离屏 `--screenshot`，深色/浅色主题像素采样与中/英文切换）；CLI `config show/set logging` 与 `doctor` 实测；Windows 安装器仅重新构建（**未重新做静默安装测试**，时间原因）；Android release APK 完成编译、v2/v3 签名校验、`aapt` 静态确认无 debuggable、无 INTERNET、包含 6 个原生 `.so`，**未在真机/模拟器安装运行**；Linux CLI 两架构交叉编译通过并重打 4 包，**Linux GUI 未构建、Linux 包未实机安装运行**；日志默认关闭行为经代码路径与 `config show`/`doctor` 检查（桌面 GUI 未逐个点击验证日志开关）。
 
 ## 亮点
 
@@ -40,7 +51,7 @@ EchoLRC 0.4.0 是**纯本地离线**的音频转文字 / 歌词 / 字幕工具�
 | Linux x64 (Fedora/RHEL) | `echolrc-0.4.0-1.x86_64.rpm` | CLI（约 399 MB），同上 |
 | Linux ARM64 (Debian/Ubuntu) | `echolrc_0.4.0_arm64.deb` | CLI（约 308 MB，glibc ≥ 2.28） |
 | Linux ARM64 (Fedora/RHEL) | `echolrc-0.4.0-1.aarch64.rpm` | CLI（约 315 MB） |
-| Android arm64-v8a | `EchoLRC-0.4.0-arm64-v8a-debug.apk` | 约 75 MB，debug 签名，Android 8.0+，内置 sherpa-onnx 运行库与 tiny 模型 |
+| Android arm64-v8a | `EchoLRC-0.4.0-arm64-v8a-release.apk` | 约 58.3 MB（61,094,819 字节），**正式 release 签名**（v2/v3，非 debuggable），Android 8.0+，内置 sherpa-onnx 运行库与 tiny 模型 |
 | 模型直链清单 | `MODEL_DOWNLOADS.md` | 所有官方模型（ggml / sherpa-onnx / faster-whisper）文本直链与一键导入说明 |
 
 校验值见 `dist/SHA256SUMS.txt`（Linux 包另附 `dist/linux/SHA256SUMS-linux.txt`）。
@@ -78,9 +89,9 @@ Windows 启动 `EchoLRC.exe`；Android 安装 APK 后点「＋ 音频」；模�
 - Android 无 faster-whisper 运行时（引擎列表标注桌面专用）；Android sherpa-onnx 的 C++ 加载走 `dlopen(…, RTLD_NOLOAD)` 复用 `NativeCore` 已 `System.loadLibrary` 的库，但真机运行未验证；Android 导入官方模型目录建议 ZIP 或散文件多选。
 - Linux 包中 Python 运行时的文件权限在 Windows 交叉构建时由 nFPM 写为 0664；postinstall 会执行 `chmod -R a+rX /usr/lib/echolrc/python` 并在适配器调用 `python3.12` 时可执行（若发行版禁用 postinstall 需手工执行一次 chmod）。Linux 未实机运行验证。
 - 内置 tiny 模型精度有限（中文可能输出繁体），推荐导入更大模型；SenseVoice/Paraformer 输出整段文本，EchoLRC 按标点和长度比例切分时间轴，非词级强制对齐。
-- Linux 仅交付 CLI；GUI 源码可自行在 Linux 上编译。
+- Linux 安装包（deb/rpm）仅含 CLI；GUI 源码已做 Wayland 适配，按 `docs/LINUX_GUI_BUILD.md`（中文）在本机 Qt 6.5+ 环境编译；本轮未在 Linux 上实际编译/运行 GUI。
 - Windows 内置 FFmpeg 为 GPL 共享构建；Android 内置 FFmpeg 为 LGPL 构建。
-- Android 为 debug 签名/可调试构建，发布前请用自有 release keystore 重签。
+- Android 正式包使用项目自有的 release keystore（仓库外保存，不随源提供）；与旧 debug 签名不兼容，从旧版升级需先卸载。如需长期分发请用你自己的 release keystore 重签。
 - 长音频每 5 分钟分块但无重叠。
 - Windows 右键菜单「用 EchoLRC 离线识别」只打开应用并载入文件，不自动开始识别。
 - 旧的每用户安装残留（HKCU 键/旧快捷方式）不会被新版全机级卸载器清理。

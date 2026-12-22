@@ -75,6 +75,7 @@ set(ASRCORE_SOURCES
   src/core/external_engine.cpp
   src/core/sherpa_engine.cpp
   src/core/model_pack.cpp
+  src/core/log.cpp
   third_party/miniz/miniz.c
   third_party/miniz/miniz_tdef.c
   third_party/miniz/miniz_tinfl.c
@@ -113,6 +114,9 @@ endif()
 if(ECHOLRC_WITH_TAGLIB)
   target_link_libraries(asrcore PUBLIC tag)
   target_include_directories(asrcore PRIVATE "${CMAKE_BINARY_DIR}/taglib-include")
+endif()
+if(WIN32)
+  target_link_libraries(asrcore PUBLIC shell32 ole32)
 endif()
 if(UNIX AND NOT ANDROID)
   find_package(Threads REQUIRED)

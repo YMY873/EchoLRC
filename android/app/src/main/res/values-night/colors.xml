@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- JetBrains New UI 风格：深色工作区 #1E1F22，面板 #2B2D30，强调色 #3574F0 -->
+    <color name="bg">#1E1F22</color>
+    <color name="surface">#2B2D30</color>
+    <color name="card">#2B2D30</color>
+    <color name="card_alt">#26282B</color>
+    <color name="divider">#393B40</color>
+    <color name="border_strong">#4E5157</color>
+    <color name="accent">#3574F0</color>
+    <color name="accent_dark">#2F65D9</color>
+    <color name="accent_text">#8FB8FF</color>
+    <color name="text_primary">#DFE1E5</color>
+    <color name="text_secondary">#A8ADBD</color>
+    <color name="text_muted">#7A7E85</color>
+    <color name="button_bg">#393B40</color>
+    <color name="button_bg_pressed">#4E5157</color>
+    <color name="button_border">#4E5157</color>
+    <color name="button_disabled_bg">#2B2D30</color>
+    <color name="button_disabled_text">#6F737A</color>
+    <color name="primary_disabled">#3A3D41</color>
+    <color name="primary_disabled_text">#7B7F86</color>
+    <color name="input_bg">#1E1F22</color>
+    <color name="input_border">#393B40</color>
+    <color name="pill_bg">#2E436E</color>
+    <color name="pill_border">#3D5A8F</color>
+    <color name="danger">#F75464</color>
+    <color name="success">#6CCB7E</color>
+    <color name="warning">#E5A94C</color>
+    <color name="status_running">#E5A94C</color>
+    <color name="status_done">#6CCB7E</color>
+    <color name="status_failed">#F75464</color>
+    <color name="status_cancelled">#7A7E85</color>
+    <color name="status_pending">#8FB8FF</color>
+    <color name="row_selected">#2E436E</color>
+    <color name="list_bg">#2B2D30</color>
+    <color name="white">#FFFFFF</color>
+    <color name="transparent">#00000000</color>
+</resources>

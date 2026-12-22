@@ -312,6 +312,7 @@ public class RecognizeService extends Service {
         super.onCreate();
         ensureLoaded(this);
         createChannel();
+        AppLog.info("service", "RecognizeService 创建");
     }
 
     private void createChannel() {
@@ -528,6 +529,8 @@ public class RecognizeService extends Service {
                 task.embedResult = "MP3 内嵌歌词仅支持 MP3 文件（当前：" + task.displayName + "），已跳过。";
             }
         }
+        AppLog.info("service", "任务 #" + task.id + " 完成: " + task.displayName);
+        AppLog.syncToDownload(this);
         task.message = "完成";
         task.state = TaskModel.STATE_DONE;
         task.progress = 100;
@@ -545,6 +548,7 @@ public class RecognizeService extends Service {
     }
 
     private void fail(TaskModel task, String error) {
+        AppLog.error("service", "任务 #" + task.id + " 失败: " + task.displayName + "；" + error);
         synchronized (task.lock) {
             task.state = TaskModel.STATE_FAILED;
             task.error = error == null ? "未知错误" : error;

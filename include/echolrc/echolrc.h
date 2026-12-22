@@ -123,6 +123,7 @@ struct Config {
     int threads = 0;
     double offsetSeconds = 0.0;
     int maxSegmentChars = 0;
+    bool logging = false;      // 本地日志，默认关闭；在设置中显式开启后才写入日志文件
 };
 std::string defaultConfigPath();
 Config loadConfig(const std::string &path, std::string *error = nullptr);

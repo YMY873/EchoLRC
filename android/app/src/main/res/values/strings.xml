@@ -3,13 +3,28 @@
     <string name="app_name">EchoLRC</string>
     <string name="app_subtitle">离线音频转文字 &amp; 歌词生成 · 纯本地</string>
     <string name="offline_badge">● 零网络权限</string>
+    <string name="settings">设置</string>
+    <string name="settings_title">设置</string>
+    <string name="settings_language">界面语言</string>
+    <string name="settings_language_hint">仅影响应用界面文字，不影响识别语言。</string>
+    <string name="settings_theme">外观主题</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_auto">跟随系统</string>
+    <string name="settings_logging">写入本地日志（默认关闭）</string>
+    <string name="settings_logging_desc">开启后才会在 Download/EchoLRC-Logs 写出诊断日志；默认关闭，日志只保存在本机，欢迎关闭。</string>
+    <string name="settings_close">关闭</string>
+    <string name="settings_log_enabled">已开启本地日志</string>
+    <string name="settings_log_disabled">已关闭本地日志</string>
+    <string name="language_zh">简体中文</string>
+    <string name="language_en">English</string>
 
     <string name="section_settings">识别设置（全部本地模型，用户自主选择）</string>
     <string name="label_model">本地模型</string>
     <string name="label_language">识别语言</string>
     <string name="label_formats">导出格式</string>
     <string name="embed_mp3_short">写入 MP3 歌词</string>
-    <string name="model_hint_placeholder">模型保存在应用私有目录，可通过“导入模型”手动导入 ggml-*.bin。</string>
+    <string name="model_hint_placeholder">模型保存在应用私有目录，可通过“导入模型”导入 ggml-*.bin、ONNX 或模型包 ZIP。</string>
     <string name="device_advice_placeholder">设备建议：tiny / base 轻量级适合手机，不推荐 large 系列。</string>
 
     <string name="add_audio">＋ 音频</string>
@@ -33,7 +48,7 @@
     <string name="status_cancelled">已取消</string>
 
     <string name="toast_no_tasks">没有待识别的任务，请先添加音频</string>
-    <string name="toast_no_model">还没有可用模型，请点击“导入模型”导入 ggml-*.bin</string>
+    <string name="toast_no_model">还没有可用模型，请点击“导入模型”导入 ggml-*.bin 或 ONNX 模型</string>
     <string name="toast_no_files">没有选择文件</string>
     <string name="toast_imported_model">已导入模型：%1$s（仅保存在本地私有目录）</string>
     <string name="toast_import_failed">导入失败：无法读取所选文件或不是有效的模型</string>
@@ -56,4 +71,10 @@
 
     <string name="dialog_export_title">导出到文件夹</string>
     <string name="export_working">正在导出到所选文件夹…</string>
+    <string name="format_all">全部（LRC+SRT+VTT+TXT）</string>
+    <string name="format_lrc">仅 LRC</string>
+    <string name="format_lrc_srt">LRC + SRT</string>
+    <string name="format_lrc_srt_vtt">LRC + SRT + VTT</string>
+    <string name="format_txt">TXT</string>
+    <string name="lang_auto">自动检测</string>
 </resources>

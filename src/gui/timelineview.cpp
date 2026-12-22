@@ -1,5 +1,6 @@
 // 时间轴可视化控件实现
 #include "timelineview.h"
+#include "ui.h"
 
 #include <QLinearGradient>
 #include <QMouseEvent>
@@ -34,7 +35,7 @@ TimelineView::TimelineView(QWidget *parent) : QWidget(parent) {
     setMouseTracking(true);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     setObjectName("timelineView");
-    setToolTip(QStringLiteral("点击字幕块选中该句"));
+    setToolTip(ui::tr("点击字幕块选中该句"));
 }
 
 void TimelineView::setSegments(const std::vector<echolrc::Segment> &segments) {
@@ -76,16 +77,16 @@ void TimelineView::paintEvent(QPaintEvent * /*event*/) {
     QPainterPath bgPath;
     bgPath.addRoundedRect(bg.adjusted(0.5, 0.5, -0.5, -0.5), 10, 10);
     QLinearGradient grad(bg.topLeft(), bg.bottomLeft());
-    grad.setColorAt(0.0, QColor("#121925"));
-    grad.setColorAt(1.0, QColor("#0d131d"));
+    grad.setColorAt(0.0, ui::color(ui::Tone::TimelineTop));
+    grad.setColorAt(1.0, ui::color(ui::Tone::TimelineBottom));
     p.fillPath(bgPath, grad);
-    p.setPen(QPen(QColor("#243044"), 1));
+    p.setPen(QPen(ui::color(ui::Tone::TimelineBorder), 1));
     p.drawPath(bgPath);
 
     const int w = width();
     const double total = duration_ > 0 ? duration_ : 1.0;
     // 刻度尺
-    p.setFont(QFont("Microsoft YaHei UI", 8));
+    p.setFont(QFont(QStringLiteral("Microsoft YaHei UI"), 8));
     double tickStep = 1.0;
     if (total > 30) tickStep = 5;
     if (total > 120) tickStep = 15;
@@ -93,14 +94,14 @@ void TimelineView::paintEvent(QPaintEvent * /*event*/) {
     if (total > 3600) tickStep = 300;
     for (double t = 0; t <= total + 1e-6; t += tickStep) {
         const double x = xForTime(t, w);
-        p.setPen(QPen(QColor(255, 255, 255, 24), 1));
+        p.setPen(QPen(ui::color(ui::Tone::TimelineRuler), 1));
         p.drawLine(QPointF(x, kRulerHeight - 5), QPointF(x, height() - 6));
-        p.setPen(QColor("#71809a"));
+        p.setPen(ui::color(ui::Tone::TimelineRuler));
         p.drawText(QPointF(x + 4, kRulerHeight - 8), formatClock(t));
     }
     if (segments_.empty()) {
-        p.setPen(QColor("#6b7a92"));
-        p.setFont(QFont("Microsoft YaHei UI", 10));
+        p.setPen(ui::color(ui::Tone::TimelineEmptyText));
+        p.setFont(QFont(QStringLiteral("Microsoft YaHei UI"), 10));
         p.drawText(rect().adjusted(0, kRulerHeight, 0, 0), Qt::AlignCenter,
                    QStringLiteral("识别完成后，这里会显示时间轴分段；点击字幕块可选中校对"));
         return;
@@ -124,30 +125,30 @@ void TimelineView::paintEvent(QPaintEvent * /*event*/) {
 
         QLinearGradient bgrad(block.topLeft(), block.bottomRight());
         if (sel) {
-            bgrad.setColorAt(0.0, QColor("#7FB0FF"));
-            bgrad.setColorAt(1.0, QColor("#4F7EF0"));
+            bgrad.setColorAt(0.0, ui::color(ui::Tone::SegSelectedA));
+            bgrad.setColorAt(1.0, ui::color(ui::Tone::SegSelectedB));
         } else if (hov) {
-            bgrad.setColorAt(0.0, QColor("#3F74C9"));
-            bgrad.setColorAt(1.0, QColor("#2E5CA8"));
+            bgrad.setColorAt(0.0, ui::color(ui::Tone::SegHoverA));
+            bgrad.setColorAt(1.0, ui::color(ui::Tone::SegHoverB));
         } else {
-            bgrad.setColorAt(0.0, QColor("#2B4A78"));
-            bgrad.setColorAt(1.0, QColor("#233A5F"));
+            bgrad.setColorAt(0.0, ui::color(ui::Tone::SegNormalA));
+            bgrad.setColorAt(1.0, ui::color(ui::Tone::SegNormalB));
         }
         QPainterPath path;
         path.addRoundedRect(clipped, 6, 6);
         p.fillPath(path, bgrad);
         if (sel) {
-            p.setPen(QPen(QColor("#BBD4FF"), 1.4));
+            p.setPen(QPen(ui::color(ui::Tone::SegSelectedText), 1.4));
             p.drawPath(path);
         } else {
-            p.setPen(QPen(QColor("#3D5E92"), 1));
+            p.setPen(QPen(ui::color(ui::Tone::SegBorder), 1));
             p.drawPath(path);
         }
         if (clipped.width() > 26) {
             p.save();
             p.setClipRect(clipped.adjusted(7, 0, -6, 0));
-            p.setPen(sel ? QColor("#0B1526") : QColor("#DCE8FF"));
-            p.setFont(QFont("Microsoft YaHei UI", 9, sel ? QFont::DemiBold : QFont::Normal));
+            p.setPen(sel ? ui::color(ui::Tone::SegSelectedText) : ui::color(ui::Tone::SegText));
+            p.setFont(QFont(QStringLiteral("Microsoft YaHei UI"), 9, sel ? QFont::DemiBold : QFont::Normal));
             const QString text = QString::fromStdString(seg.text);
             const QString elided = p.fontMetrics().elidedText(text, Qt::ElideRight, static_cast<int>(clipped.width() - 14));
             p.drawText(clipped.adjusted(7, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft, elided);
@@ -199,7 +200,7 @@ void TimelineView::mouseMoveEvent(QMouseEvent *event) {
         setToolTip(QString("[%1 → %2] %3")
                        .arg(formatClock(s.start), formatClock(s.end), QString::fromStdString(s.text)));
     } else {
-        setToolTip(QStringLiteral("点击字幕块选中该句"));
+        setToolTip(ui::tr("点击字幕块选中该句"));
     }
     QWidget::mouseMoveEvent(event);
 }

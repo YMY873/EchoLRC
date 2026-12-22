@@ -40,8 +40,14 @@ import java.util.zip.ZipInputStream;
 /** EchoLRC Android 主界面：SAF 选音频/导入模型、参数选择、任务队列、前台服务识别与导出。 */
 public class MainActivity extends AppCompatActivity {
     private static final String[] LANGUAGES = {"auto", "zh", "en", "yue", "ja", "ko"};
-    private static final String[] FORMAT_LABELS = {"全部（LRC+SRT+VTT+TXT）", "LRC + SRT", "仅 LRC", "LRC + SRT + VTT", "TXT"};
+    private static final String[] FORMAT_LABELS = {"format_all", "format_lrc_srt", "format_lrc", "format_lrc_srt_vtt", "format_txt"};
     private static final String[] FORMAT_VALUES = {"lrc,srt,vtt,txt", "lrc,srt", "lrc", "lrc,srt,vtt", "txt"};
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(Prefs.ui(newBase));
+    }
+
 
     private Spinner spinnerModel, spinnerLanguage, spinnerFormats;
     private CheckBox checkEmbed;
@@ -70,7 +76,7 @@ public class MainActivity extends AppCompatActivity {
                 for (Uri uri : uris) {
                     String name = displayName(uri);
                     if (!isSupportedName(name)) {
-                        Toast.makeText(MainActivity.this, "已跳过不支持的格式：" + name, Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, Prefs.msg(this,"已跳过不支持的格式：") + name, Toast.LENGTH_SHORT).show();
                         continue;
                     }
                     try {
@@ -82,7 +88,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 adapter.notifyDataSetChanged();
                 refreshUi();
-                if (added > 0) Toast.makeText(this, "已添加 " + added + " 个音频，点击“开始识别”", Toast.LENGTH_SHORT).show();
+                if (added > 0) Toast.makeText(this, Prefs.msg(this,"已添加 ") + added + Prefs.msg(this," 个音频，点击“开始识别”"), Toast.LENGTH_SHORT).show();
             });
 
     private final ActivityResultLauncher<String[]> modelPicker =
@@ -93,7 +99,7 @@ public class MainActivity extends AppCompatActivity {
                 final List<Uri> zips = new ArrayList<>();
                 for (Uri u : picked) if (displayName(u).toLowerCase().endsWith(".zip")) zips.add(u);
                 if (!zips.isEmpty()) {
-                    Toast.makeText(this, "正在导入模型包，请稍候…", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, Prefs.msg(this,"正在导入模型包，请稍候…"), Toast.LENGTH_LONG).show();
                     new Thread(() -> {
                         String firstError = null;
                         for (Uri z : zips) {
@@ -103,12 +109,12 @@ public class MainActivity extends AppCompatActivity {
                         final String error = firstError;
                         runOnUiThread(() -> {
                             if (error == null) {
-                                Toast.makeText(this, "模型包已导入，可直接选择使用", Toast.LENGTH_LONG).show();
+                                Toast.makeText(this, Prefs.msg(this,"模型包已导入，可直接选择使用"), Toast.LENGTH_LONG).show();
                                 preferredModelName = null;
                                 loadModels();
                             } else {
-                                new AlertDialog.Builder(this).setTitle("模型包导入失败").setMessage(error)
-                                        .setPositiveButton("确定", null).show();
+                                new AlertDialog.Builder(this).setTitle(Prefs.msg(this,"模型包导入失败")).setMessage(error)
+                                        .setPositiveButton(Prefs.msg(this,"确定"), null).show();
                                 loadModels();
                             }
                         });
@@ -122,16 +128,16 @@ public class MainActivity extends AppCompatActivity {
                     if (l.startsWith("ggml-") && (l.endsWith(".bin") || l.endsWith(".gguf"))) anyGgml = true;
                 }
                 if (anyGgml) {
-                    Toast.makeText(this, "正在导入 whisper.cpp 模型…", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, Prefs.msg(this,"正在导入 whisper.cpp 模型…"), Toast.LENGTH_SHORT).show();
                     new Thread(() -> {
                         String err = importSafFiles(picked, ModelStore.modelsDir(this), "whisper");
                         runOnUiThread(() -> {
                             if (err == null) {
-                                Toast.makeText(this, "模型已导入，可直接选择使用", Toast.LENGTH_LONG).show();
+                                Toast.makeText(this, Prefs.msg(this,"模型已导入，可直接选择使用"), Toast.LENGTH_LONG).show();
                                 loadModels();
                             } else {
-                                new AlertDialog.Builder(this).setTitle("导入模型失败").setMessage(err)
-                                        .setPositiveButton("确定", null).show();
+                                new AlertDialog.Builder(this).setTitle(Prefs.msg(this,"导入模型失败")).setMessage(err)
+                                        .setPositiveButton(Prefs.msg(this,"确定"), null).show();
                             }
                         });
                     }, "echolrc-import-files").start();
@@ -144,25 +150,25 @@ public class MainActivity extends AppCompatActivity {
                     if (l.endsWith(".onnx") || l.equals("tokens.txt") || l.endsWith("-tokens.txt")) anyOnnx = true;
                 }
                 if (!anyOnnx) {
-                    Toast.makeText(this, "请选择 ggml-*.bin、.onnx 模型文件、tokens.txt 或模型包 ZIP（faster-whisper 仅桌面端支持）", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, Prefs.msg(this,"请选择 ggml-*.bin、.onnx 模型文件、tokens.txt 或模型包 ZIP（faster-whisper 仅桌面端支持）"), Toast.LENGTH_LONG).show();
                     return;
                 }
-                final String[] kinds = {"SenseVoice（SenseVoiceSmall，中文/多语种）", "Paraformer（中文，需目录名 paraformer-zh）", "Whisper ONNX（base-encoder/decoder）"};
+                final String[] kinds = {Prefs.msg(this,"SenseVoice（SenseVoiceSmall，中文/多语种）"), Prefs.msg(this,"Paraformer（中文，需目录名 paraformer-zh）"), Prefs.msg(this,"Whisper ONNX（base-encoder/decoder）")};
                 final String[] dirs = {"sense-voice", "paraformer-zh", "whisper-base"};
-                new AlertDialog.Builder(this).setTitle("选择 sherpa-onnx 模型类型")
+                new AlertDialog.Builder(this).setTitle(Prefs.msg(this,"选择 sherpa-onnx 模型类型"))
                         .setItems(kinds, (d, which) -> {
-                            Toast.makeText(this, "正在导入 " + dirs[which] + " 模型…", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(this, Prefs.msg(this,"正在导入 ") + dirs[which] + Prefs.msg(this," 模型…"), Toast.LENGTH_SHORT).show();
                             new Thread(() -> {
                                 File target = new File(new File(ModelStore.modelsDir(this), "sherpa"), dirs[which]);
                                 String err = importSafFiles(picked, target, "sherpa");
                                 runOnUiThread(() -> {
                                     if (err == null) {
-                                        Toast.makeText(this, "已导入 sherpa-onnx 模型：" + dirs[which] + "，可直接选择使用", Toast.LENGTH_LONG).show();
+                                        Toast.makeText(this, Prefs.msg(this,"已导入 sherpa-onnx 模型：") + dirs[which] + Prefs.msg(this,"，可直接选择使用"), Toast.LENGTH_LONG).show();
                                         preferredModelName = dirs[which];
                                         loadModels();
                                     } else {
-                                        new AlertDialog.Builder(this).setTitle("导入模型失败").setMessage(err)
-                                                .setPositiveButton("确定", null).show();
+                                        new AlertDialog.Builder(this).setTitle(Prefs.msg(this,"导入模型失败")).setMessage(err)
+                                                .setPositiveButton(Prefs.msg(this,"确定"), null).show();
                                     }
                                 });
                             }, "echolrc-import-files").start();
@@ -171,7 +177,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** 把通过 SAF 选中的散文件复制到指定目录；mode=whisper 仅复制 ggml-*.bin/*.gguf，mode=sherpa 复制所有模型相关文件。 */
     private String importSafFiles(List<Uri> uris, File targetDir, String mode) {
-        if (!targetDir.exists() && !targetDir.mkdirs()) return "无法创建模型目录：" + targetDir.getAbsolutePath();
+        if (!targetDir.exists() && !targetDir.mkdirs()) return Prefs.msg(this,"无法创建模型目录：") + targetDir.getAbsolutePath();
         int copied = 0;
         byte[] buf = new byte[1024 * 1024];
         for (Uri uri : uris) {
@@ -184,23 +190,23 @@ public class MainActivity extends AppCompatActivity {
                     || lower.equals("config.json") || lower.equals("model.bin"))) {
                 continue;
             }
-            if (name.contains("/") || name.contains("\\") || name.contains("..")) return "文件名不安全：" + name;
+            if (name.contains("/") || name.contains("\\") || name.contains("..")) return Prefs.msg(this,"文件名不安全：") + name;
             File dest = new File(targetDir, name);
             File part = new File(targetDir, name + ".part");
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream out = new FileOutputStream(part)) {
-                if (in == null) return "无法打开文件：" + name;
+                if (in == null) return Prefs.msg(this,"无法打开文件：") + name;
                 int n;
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             } catch (Exception e) {
                 part.delete();
-                return "复制失败：" + name + "（" + e.getMessage() + "）";
+                return Prefs.msg(this,"复制失败：") + name + "（" + e.getMessage() + "）";
             }
             if (dest.exists()) dest.delete();
-            if (!part.renameTo(dest)) return "无法写入文件：" + name;
+            if (!part.renameTo(dest)) return Prefs.msg(this,"无法写入文件：") + name;
             copied++;
         }
-        if (copied == 0) return "没有可导入的模型文件";
+        if (copied == 0) return Prefs.msg(this,"没有可导入的模型文件");
         return null;
     }
 
@@ -232,20 +238,22 @@ public class MainActivity extends AppCompatActivity {
         langAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerLanguage.setAdapter(langAdapter);
 
-        ArrayAdapter<String> fmtAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, FORMAT_LABELS);
+        String[] fmtLabels = new String[FORMAT_LABELS.length];
+        for (int i = 0; i < FORMAT_LABELS.length; ++i) fmtLabels[i] = getString(getResources().getIdentifier(FORMAT_LABELS[i], "string", getPackageName()));
+        ArrayAdapter<String> fmtAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, fmtLabels);
         fmtAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerFormats.setAdapter(fmtAdapter);
 
         adapter = new TaskAdapter(this, shown, new TaskAdapter.Listener() {
             @Override
             public void onEdit(TaskModel task) {
-                if (task == null) { Toast.makeText(MainActivity.this, "任务不存在", Toast.LENGTH_SHORT).show(); return; }
+                if (task == null) { Toast.makeText(MainActivity.this, Prefs.msg(MainActivity.this,"任务不存在"), Toast.LENGTH_SHORT).show(); return; }
                 if (TaskModel.STATE_RUNNING.equals(task.state)) {
                     Toast.makeText(MainActivity.this, R.string.toast_task_running, Toast.LENGTH_SHORT).show();
                     return;
                 }
                 if (task.lrcText == null || task.lrcText.isEmpty()) {
-                    Toast.makeText(MainActivity.this, "该任务还没有识别结果", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, Prefs.msg(MainActivity.this,"该任务还没有识别结果"), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 Intent i = new Intent(MainActivity.this, LyricsEditActivity.class);
@@ -256,7 +264,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onExport(TaskModel task) {
                 if (!TaskModel.STATE_DONE.equals(task.state) && (task.lrcText == null || task.lrcText.isEmpty())) {
-                    Toast.makeText(MainActivity.this, "该任务尚未识别完成", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, Prefs.msg(MainActivity.this,"该任务尚未识别完成"), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 exportTaskId = task.id;
@@ -270,6 +278,7 @@ public class MainActivity extends AppCompatActivity {
         });
         listTasks.setAdapter(adapter);
 
+        findViewById(R.id.btnSettings).setOnClickListener(v -> showSettingsDialog());
         findViewById(R.id.btnAddAudio).setOnClickListener(v -> audioPicker.launch(new String[]{"audio/*"}));
         findViewById(R.id.btnImportModel).setOnClickListener(v -> modelPicker.launch(new String[]{"*/*"}));
         btnStart.setOnClickListener(v -> startRecognition());
@@ -304,7 +313,7 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(this::loadModels);
         }, "echolrc-model-bootstrap").start();
 
-        String advice = "设备建议：CPU " + Runtime.getRuntime().availableProcessors() + " 线程 · 推荐 tiny / base 轻量级或 small-Q5 均衡级（≤4GB 内存设备优先 tiny）；不推荐 large 系列，易内存不足。模型由你手动选择，程序不会自动联网下载。";
+        String advice = Prefs.msg(this, "设备建议：CPU ") + Runtime.getRuntime().availableProcessors() + Prefs.msg(this, " 线程 · 推荐 tiny / base 轻量级或 small-Q5 均衡级（≤4GB 内存设备优先 tiny）；不推荐 large 系列，易内存不足。模型由你手动选择，程序不会自动联网下载。");
         ((TextView) findViewById(R.id.textDeviceAdvice)).setText(advice);
         textModelHint.setText(getString(R.string.model_hint_placeholder));
     }
@@ -342,6 +351,59 @@ public class MainActivity extends AppCompatActivity {
         RecognizeService.clearFinished(getApplicationContext());
     }
 
+    /** 顶栏设置按钮：界面语言、外观主题、本地日志（默认关闭）。 */
+    private void showSettingsDialog() {
+        final String[] themeItems = {getString(R.string.settings_theme_dark), getString(R.string.settings_theme_light), getString(R.string.settings_theme_auto)};
+        final String[] themeValues = {"dark", "light", "auto"};
+        // 简单三级入口：语言 / 外观 / 日志
+        String[] entries = {"语言：" + (Prefs.english(this) ? "English" : "简体中文"),
+                "外观：" + themeItems[Math.max(0, java.util.Arrays.asList(themeValues).indexOf(Prefs.theme(this)))],
+                "本地日志：" + (Prefs.logging(this) ? "开" : "关（默认）") + "  —  " + getString(R.string.settings_logging_desc)};
+        if (Prefs.english(this)) {
+            entries = new String[]{"Language: English", "Appearance: " + RenderLang.themeEn(Prefs.theme(this)),
+                    "Local logs: " + (Prefs.logging(this) ? "on" : "off (default)") + "  —  " + getString(R.string.settings_logging_desc)};
+        }
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.settings_title)
+                .setItems(entries, (d, which) -> {
+                    if (which == 0) chooseLanguage();
+                    else if (which == 1) chooseTheme(themeItems, themeValues);
+                    else chooseLogging();
+                }).setNegativeButton(R.string.settings_close, null).show();
+    }
+
+    private void chooseLanguage() {
+        String[] langs = {getString(R.string.language_zh), getString(R.string.language_en)};
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.settings_language)
+                .setSingleChoiceItems(langs, Prefs.english(this) ? 1 : 0, (d, which) -> {
+                    d.dismiss();
+                    String lang = which == 1 ? "en" : "zh";
+                    if (!lang.equals(Prefs.lang(this))) {
+                        Prefs.setLang(this, lang);
+                        recreate();
+                    }
+                }).setNegativeButton(R.string.settings_close, null).show();
+    }
+
+    private void chooseTheme(String[] items, String[] values) {
+        int cur = Math.max(0, java.util.Arrays.asList(values).indexOf(Prefs.theme(this)));
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.settings_theme)
+                .setSingleChoiceItems(items, cur, (d, which) -> {
+                    d.dismiss();
+                    Prefs.setTheme(this, values[which]);
+                    Prefs.applyTheme(this); // AppCompatDelegate 触发重建
+                }).setNegativeButton(R.string.settings_close, null).show();
+    }
+
+    private void chooseLogging() {
+        boolean on = Prefs.logging(this);
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.settings_logging)
+                .setMessage(R.string.settings_logging_desc)
+                .setPositiveButton(on ? R.string.settings_log_disabled : R.string.settings_log_enabled, (d, w) -> {
+                    AppLog.setEnabled(this.getApplicationContext(), !on);
+                    Toast.makeText(this, on ? R.string.settings_log_disabled : R.string.settings_log_enabled, Toast.LENGTH_SHORT).show();
+                }).setNegativeButton(R.string.settings_close, null).show();
+    }
+
     private boolean isSupportedName(String name) {
         String lower = name.toLowerCase();
         return lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".flac") || lower.endsWith(".m4a");
@@ -372,9 +434,9 @@ public class MainActivity extends AppCompatActivity {
         List<String> labels = new ArrayList<>();
         for (ModelStore.ModelEntry m : models) {
             double mb = m.bytes / 1024.0 / 1024.0;
-            labels.add(m.name + "  [" + m.tier + ", " + String.format(java.util.Locale.US, "%.0f", mb) + " MB]");
+            labels.add(m.name + "  [" + Prefs.msg(this, m.tier) + ", " + String.format(java.util.Locale.US, "%.0f", mb) + " MB]");
         }
-        if (labels.isEmpty()) labels.add("（暂无模型，请点击“导入模型”）");
+        if (labels.isEmpty()) labels.add(Prefs.msg(this,"（暂无模型，请点击“导入模型”）"));
         ArrayAdapter<String> modelAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
         modelAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerModel.setAdapter(modelAdapter);
@@ -411,7 +473,7 @@ public class MainActivity extends AppCompatActivity {
         int pos = spinnerModel.getSelectedItemPosition();
         if (pos >= 0 && pos < models.size()) {
             ModelStore.ModelEntry m = models.get(pos);
-            textModelHint.setText(m.tier + " · " + m.note);
+            textModelHint.setText(Prefs.msg(this, m.tier) + " · " + Prefs.msg(this, m.note));
         } else {
             textModelHint.setText(R.string.model_hint_placeholder);
         }
@@ -436,7 +498,7 @@ public class MainActivity extends AppCompatActivity {
         int files = 0;
         try (InputStream raw = getContentResolver().openInputStream(packUri);
              ZipInputStream zip = new ZipInputStream(raw)) {
-            if (raw == null) return "无法打开模型包";
+            if (raw == null) return Prefs.msg(this,"无法打开模型包");
             String rootPath = root.getCanonicalPath();
             ZipEntry entry;
             byte[] buf = new byte[1024 * 1024];
@@ -445,31 +507,31 @@ public class MainActivity extends AppCompatActivity {
                 while (rel.startsWith("./")) rel = rel.substring(2);
                 while (rel.startsWith("/")) rel = rel.substring(1);
                 if (rel.isEmpty()) continue;
-                if (rel.contains("..") || rel.contains(":")) return "模型包包含不安全路径：" + entry.getName();
+                if (rel.contains("..") || rel.contains(":")) return Prefs.msg(this,"模型包包含不安全路径：") + entry.getName();
                 File target = new File(root, rel);
                 String targetPath = target.getCanonicalPath();
                 if (!targetPath.equals(rootPath) && !targetPath.startsWith(rootPath + File.separator)) {
-                    return "模型包包含越界路径：" + entry.getName();
+                    return Prefs.msg(this,"模型包包含越界路径：") + entry.getName();
                 }
                 if (entry.isDirectory()) {
-                    if (!target.exists() && !target.mkdirs()) return "无法创建目录：" + rel;
+                    if (!target.exists() && !target.mkdirs()) return Prefs.msg(this,"无法创建目录：") + rel;
                     continue;
                 }
                 File parent = target.getParentFile();
-                if (parent != null && !parent.exists() && !parent.mkdirs()) return "无法创建目录：" + rel;
+                if (parent != null && !parent.exists() && !parent.mkdirs()) return Prefs.msg(this,"无法创建目录：") + rel;
                 File part = new File(target.getPath() + ".part");
                 try (OutputStream out = new FileOutputStream(part)) {
                     int n;
                     while ((n = zip.read(buf)) > 0) out.write(buf, 0, n);
                 }
                 if (target.exists()) target.delete();
-                if (!part.renameTo(target)) return "无法写入文件：" + rel;
+                if (!part.renameTo(target)) return Prefs.msg(this,"无法写入文件：") + rel;
                 ++files;
             }
         } catch (Exception e) {
-            return "读取模型包失败：" + e.getMessage();
+            return Prefs.msg(this,"读取模型包失败：") + e.getMessage();
         }
-        if (files == 0) return "模型包为空或不是有效 ZIP";
+        if (files == 0) return Prefs.msg(this,"模型包为空或不是有效 ZIP");
         return null;
     }
 
@@ -497,7 +559,7 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             RecognizeService.start(this);
-            Toast.makeText(this, "开始离线识别：" + pending + " 个任务", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Prefs.msg(this,"开始离线识别：") + pending + Prefs.msg(this," 个任务"), Toast.LENGTH_SHORT).show();
             btnStart.postDelayed(this::refreshUi, 400);
         }
     }
@@ -510,8 +572,8 @@ public class MainActivity extends AppCompatActivity {
         adapter.notifyDataSetChanged();
         boolean empty = tasks.isEmpty();
         textEmpty.setVisibility(empty ? android.view.View.VISIBLE : android.view.View.GONE);
-        textTaskHeader.setText("任务队列 · 共 " + tasks.size() + " 个" + (RecognizeService.isRunning() ? " · 前台服务运行中" : ""));
-        btnPause.setText(RecognizeService.isPaused() ? "继续" : "暂停");
+        textTaskHeader.setText(Prefs.msg(this,"任务队列 · 共 ") + tasks.size() + " 个" + (RecognizeService.isRunning() ? Prefs.msg(this," · 前台服务运行中") : ""));
+        btnPause.setText(RecognizeService.isPaused() ? getString(R.string.resume) : getString(R.string.pause));
         btnPause.setEnabled(RecognizeService.isRunning() || RecognizeService.isPaused());
         btnStart.setEnabled(true);
         adapter.notifyDataSetChanged();
@@ -530,7 +592,7 @@ public class MainActivity extends AppCompatActivity {
         }
         try {
             androidx.documentfile.provider.DocumentFile dir = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, treeUri);
-            if (dir == null) throw new IllegalStateException("无法打开目标文件夹");
+            if (dir == null) throw new IllegalStateException(Prefs.msg(this,"无法打开目标文件夹"));
             int count = 0;
             JSONArray files = exp.optJSONArray("files");
             for (int i = 0; files != null && i < files.length(); i++) {
@@ -568,6 +630,15 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, getString(R.string.toast_export_done, count), Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, getString(R.string.toast_export_failed, String.valueOf(e.getMessage())), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 设置对话框里少量动态文案（不改全局 Locale 的固定英文）。 */
+    static final class RenderLang {
+        static String themeEn(String v) {
+            if ("dark".equals(v)) return "Dark";
+            if ("light".equals(v)) return "Light";
+            return "Follow system";
         }
     }
 }
