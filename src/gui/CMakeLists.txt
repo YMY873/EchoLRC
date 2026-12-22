@@ -5,6 +5,8 @@ set(GUI_SOURCES
   flowlayout.h
   controls.cpp
   controls.h
+  projectpanel.cpp
+  projectpanel.h
   mainwindow.cpp
   mainwindow.h
   timelineview.cpp

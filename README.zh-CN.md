@@ -73,7 +73,7 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 | 分句合并 / 拆分、长句自动切分 | ✅ | 合并/按时间中点拆分/文本位置拆分/`--max-chars` |
 | 任务队列：暂停/继续/取消/清空 | ✅ | CLI 与桌面串行队列；Android 前台服务队列 |
 | 模型手动导入、切换、分级提示 | ✅ | 不联网下载；导入复制到本地模型库 |
-| 界面中/英文与深/浅主题 | ✅ 桌面实测；Android 构建通过未真机 | 菜单「设置」即时切换并持久化；顶栏冗余品牌区已移除，右侧四面板可拖动/折叠/隐藏；自绘下拉/勾选框；三端 JetBrains New UI 配色（深色 `#1E1F22/#2B2D30/#3574F0`，浅色 `#F7F8FA/#FFFFFF`） |
+| 界面中/英文与深/浅主题、可停靠布局 | ✅ 桌面离屏渲染与停靠持久化自动化通过；Android 0.4.1 真机安装/冷启动通过 | 菜单「设置」即时切换并持久化；顶栏冗余品牌区已移除；六个 QDockWidget 工具窗口可拖动停靠、标签合并、浮动；新增项目目录树；自绘下拉/勾选框；三端 JetBrains New UI 配色（深色 `#1E1F22/#2B2D30/#3574F0`，浅色 `#F7F8FA/#FFFFFF`） |
 | 本地日志 | ✅ 设置项（默认关闭） | 桌面 设置→写入本地日志；CLI `echolrc config set logging=true`；Android 设置→本地日志；默认不创建日志目录 |
 | 多引擎切换 | ✅ 已内置 | whisper.cpp；sherpa-onnx（C API 动态库，三端内置）；faster-whisper（嵌入式 Python 3.12 + CTranslate2，Windows/Linux 内置） |
 | 可选降噪 / 响度归一化 | ✅ | FFmpeg `afftdn` / `loudnorm` |
@@ -85,11 +85,11 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 
 | 平台 | 版本 | 交付物 |
 |---|---|---|
-| Windows x64 | Windows 10/11 | `EchoLRC-0.4.0-win64-setup.exe`（NSIS 安装包，含 GUI、CLI、tiny 模型、FFmpeg）、便携目录 `dist-win/EchoLRC/` |
-| Linux x64 | glibc ≥ 2.28（Ubuntu 20.04+ / Debian 10+ 等） | `echolrc_0.4.0_amd64.deb`、`echolrc-0.4.0-1.x86_64.rpm`（CLI） |
-| Linux ARM64 | glibc ≥ 2.28 | `echolrc_0.4.0_arm64.deb`、`echolrc-0.4.0-1.aarch64.rpm`（CLI，GLIBC 2.28） |
-| Android arm64-v8a | Android 8.0（API 26）及以上，目标 API 36 | `EchoLRC-0.4.0-arm64-v8a-release.apk`（正式签名侧载） |
-| Linux x64 桌面 GUI | Ubuntu 24.04+ / glibc 2.39 / Qt 6.4+ | `EchoLRC-0.4.0-linux-x64-gui`（CI 实际构建的 ELF，4.4 MB，便携可执行；见 `docs/LINUX_GUI_BUILD.md`） |
+| Windows x64 | Windows 10/11 | `EchoLRC-0.4.1-win64-setup.exe`（NSIS 安装包，含 GUI、CLI、tiny 模型、FFmpeg）、便携目录 `dist-win/EchoLRC/` |
+| Linux x64 | glibc ≥ 2.28（Ubuntu 20.04+ / Debian 10+ 等） | `echolrc_0.4.1_amd64.deb`、`echolrc-0.4.1-1.x86_64.rpm`（CLI） |
+| Linux ARM64 | glibc ≥ 2.28 | `echolrc_0.4.1_arm64.deb`、`echolrc-0.4.1-1.aarch64.rpm`（CLI，GLIBC 2.28） |
+| Android arm64-v8a | Android 8.0（API 26）及以上，目标 API 36 | `EchoLRC-0.4.1-arm64-v8a-release.apk`（正式签名侧载） |
+| Linux x64 桌面 GUI | Ubuntu 24.04+ / glibc 2.39 / Qt 6.4+ | `EchoLRC-0.4.1-linux-x64-gui`（CI 实际构建的 ELF，约 4.5 MB，便携可执行；见 `docs/LINUX_GUI_BUILD.md`） |
 
 > Linux 桌面 GUI 与 Windows 共用 `src/gui/` 同一套 Qt6 Widgets 源码，已由 GitHub Actions 在 Ubuntu 24.04（Qt 6.4.2 + Qt Multimedia + Wayland 平台插件）上真实编译、运行 `--version` 并离屏渲染深/浅主题与中/英文截图（run 51035572038）；Wayland 适配与中文编译说明见 `docs/LINUX_GUI_BUILD.md`。真实 Wayland 合成器会话未实测。
 
@@ -97,7 +97,7 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 
 ### Windows
 
-1. 运行 `dist/EchoLRC-0.4.0-win64-setup.exe`（**默认申请管理员权限 / UAC 提权**，安装到 `%ProgramFiles%\EchoLRC`，开始菜单、桌面与卸载注册表项均为全机级）。请在弹出的 UAC 对话框中选择“是”。
+1. 运行 `dist/EchoLRC-0.4.1-win64-setup.exe`（**默认申请管理员权限 / UAC 提权**，安装到 `%ProgramFiles%\EchoLRC`，开始菜单、桌面与卸载注册表项均为全机级）。请在弹出的 UAC 对话框中选择“是”。
 2. 选择组件（默认全选）：桌面应用、内置 tiny 模型、内置 FFmpeg、命令行工具、说明与许可证。
 3. 双击桌面或开始菜单的 **EchoLRC**，拖入音频，点击「开始识别」。
 4. 识别完成后点击时间轴字幕块或表格行进行校对，再点击「重新导出」。
@@ -109,8 +109,8 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 ### Linux
 
 ```bash
-sudo apt install ./echolrc_0.4.0_amd64.deb      # Debian / Ubuntu
-sudo dnf install ./echolrc-0.4.0-1.x86_64.rpm   # Fedora / RHEL 系
+sudo apt install ./echolrc_0.4.1_amd64.deb      # Debian / Ubuntu
+sudo dnf install ./echolrc-0.4.1-1.x86_64.rpm   # Fedora / RHEL 系
 echolrc doctor
 echolrc models
 echolrc transcribe song.mp3 --language zh --formats all
@@ -121,7 +121,7 @@ Deb 会依赖系统 `ffmpeg`；RPM 需要先启用合适的第三方仓库（如
 ### Android
 
 ```bash
-adb install -r dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk
+adb install -r dist/android/EchoLRC-0.4.1-arm64-v8a-debug.apk
 ```
 
 打开后首次启动会自动把内置 tiny 模型复制到应用私有目录；点「＋ 音频」用系统文件选择器（SAF）选 MP3/WAV/FLAC/M4A，选择模型和语言后点「▶ 开始识别」。详见 [Android 用法](#android-用法)。
@@ -192,7 +192,9 @@ echolrc inspect "夜曲.mp3"
 
 ## 桌面 GUI 用法
 
-- **添加任务**：点击「＋ 音频文件」「文件夹」，或把文件/文件夹直接拖进窗口。
+- **项目目录（JetBrains Project 视图风格）**：左上「项目」工具窗口点「选择项目目录…」选一个文件夹作为项目根，懒加载目录树列出子目录与支持的音频（MP3 / WAV / FLAC / M4A）；双击音频或右键「添加到任务队列」，右键文件夹「递归添加此文件夹到队列」；支持刷新、全部展开，并记住上次项目。
+- **可停靠工作区**：六个工具窗口（项目、任务队列、识别参数、播放器、时间轴、歌词校对）默认左列为「项目 / 任务队列」上下分栏、右列为四面板；**拖动面板标题栏可停靠到左/右/底部，拖到其他面板上合并为标签页，拖出窗口成为独立浮动窗口**；分隔线可自由拖动调整大小，菜单「窗口(&W)」可显隐各面板（`Ctrl+Alt+1..6`）或「恢复默认布局」。布局与窗口几何自动保存到 QSettings（`ui/dockState`、`ui/dockGeometry`），切换语言或重启后保持。
+- **添加任务**：点击「＋ 音频文件」「文件夹」，或把文件/文件夹直接拖进窗口；也可以从项目目录树加入。
 - **识别参数**：手动选择推理引擎、本地模型、识别语言、CPU 线程；勾选导出格式、MP3 内嵌、备份、降噪、归一化、GPU、翻译。引擎下方显示说明与不可用原因，模型分级（轻量级/均衡级/高精度级/中文专属）与设备建议实时提示。
 - **任务队列**：串行处理，进度条实时更新；支持暂停/继续（暂停后不再领取新任务）、清空、移除、失败重试（库层支持）。
 - **播放器**：本地试听所选任务音频，拖动进度条定位。
@@ -203,7 +205,7 @@ echolrc inspect "夜曲.mp3"
 - **导出到其他文件夹**：只写文本文件，不修改原音频。
 - **帮助 → 环境诊断 / 关于**：显示 FFmpeg、核心能力、模型目录。
 
-界面为深色现代风格（Fusion + 样式表，不依赖系统主题），在 Windows 下已截图验证渲染。
+界面为 JetBrains New UI 风格的深/浅双主题（Fusion + 样式表 + 自绘下拉框/勾选框/输入控件，不依赖系统主题），支持简体中文/English 即时切换，菜单「设置」可切换外观与写入本地日志（默认关闭）。在 Windows 下离屏渲染验证；新版截图见 `docs/screenshots/windows-gui-dock-*.png`。
 
 ## Android 用法
 
@@ -364,25 +366,25 @@ python scripts/linux/build_packages.py `
 | Android APK 构建 | ✅ Gradle 9.8.1 + AGP 9.4.1 + compileSdk 37 + NDK r27 构建成功（最终约 61 MB，含调试信息）；`aapt dump badging` 确认权限清单（**无 INTERNET**）、原生码 `arm64-v8a`；确认 APK 含 4 个原生库与内置模型；`apksigner verify` 通过（debug 签名） |
 | Linux x86_64 ELF | ✅ Zig 交叉编译成功，ELF64 x86_64，glibc 需求 ≤2.28 |
 | Linux ARM64 ELF | ✅ Zig 交叉编译成功（`-DGGML_CPU_REPACK=OFF`），ELF64 AArch64（machine=183） |
-| Linux deb/rpm | ✅ 4 个包生成成功；解析 deb 确认架构 amd64/arm64、依赖 ffmpeg、postinst、文件清单（`/usr/bin/echolrc-cli`、`/usr/bin/echolrc` 相对符号链接、`/usr/share/echolrc/models/ggml-tiny-q5_1.bin`、文档）；rpm 有合法 lead/header、x86_64/aarch64 字符串。✅ **在真实 Debian 13 (trixie) x86_64 虚拟机（SSH，4 vCPU / 2 GB）上 `sudo dpkg -i echolrc_0.4.0_amd64.deb` 安装成功**：`echolrc doctor`、中文 MP3 识别 2 句、显式 zh/en 识别、`batch` 混合 MP3/FLAC/M4A 且 `--language auto` 自动检测中/英文 3/3 并写入嵌套目录 LRC+SRT、`lrc` 转换、`config set/show`、`embed` + `inspect` 回读 USLT+SYLT 及 `.bak` 均通过。⚠️ ARM64 包与 RPM 未在对应真机安装运行 |
+| Linux deb/rpm | ✅ 4 个包生成成功；解析 deb 确认架构 amd64/arm64、依赖 ffmpeg、postinst、文件清单（`/usr/bin/echolrc-cli`、`/usr/bin/echolrc` 相对符号链接、`/usr/share/echolrc/models/ggml-tiny-q5_1.bin`、文档）；rpm 有合法 lead/header、x86_64/aarch64 字符串。✅ **在真实 Debian 13 (trixie) x86_64 虚拟机（SSH，4 vCPU / 2 GB）上 `sudo dpkg -i echolrc_0.4.1_amd64.deb` 安装成功**：`echolrc doctor`、中文 MP3 识别 2 句、显式 zh/en 识别、`batch` 混合 MP3/FLAC/M4A 且 `--language auto` 自动检测中/英文 3/3 并写入嵌套目录 LRC+SRT、`lrc` 转换、`config set/show`、`embed` + `inspect` 回读 USLT+SYLT 及 `.bak` 均通过。⚠️ ARM64 包与 RPM 未在对应真机安装运行 |
 
 **未完成 / 未实测：**
 
 - Linux GUI、ARM64 Linux 包、RPM 在真实 RPM 发行版上的安装运行（仅 x86_64 deb 在真实 Debian 虚拟机安装运行；详见上文）。
 - Windows 安装器的静默安装/卸载自动化（见上）。
-- Android 真机/模拟器运行与界面截图（本机有 AVD 系统镜像但 `avdmanager` 要求 JDK 17 并受阻；没有连接的真机）。APK 仅做了构建与静态校验。
+- Android 真机：0.4.1 已在已连接的小米平板（25079RPDCC / Android 17 / arm64-v8a）通过 `adb push` + `pm install -r -t` 覆盖安装并冷启动驻留前台；完整交互流程仍待人工确认。
 - Linux/Android 上的 sherpa-onnx 真机推理与 Linux 上的 faster-whisper 真机推理（运行时与安装包已内置并做了归档/架构检查，但本机无可用 Linux/Android 真机环境，未实机运行）。
 - 人声分离真实运行（仅接口/配置占位）。
 - Linux GUI 真实 Wayland 合成器会话（窗口装饰/输入法/分数缩放）与音频试听（CI offscreen 无 PulseAudio）的实测；编译、启动、离屏渲染已由 CI 通过。
 
 ## 打包与发布
 
-- Windows：`packaging/windows/installer.nsi`（NSIS MUI2），产物 `dist-win/EchoLRC-0.4.0-win64-setup.exe`；当前副本在 `dist/EchoLRC-0.4.0-win64-setup.exe`。
-- Linux：`scripts/linux/build_packages.py`，产物在 `dist/linux/`：`echolrc_0.4.0_amd64.deb`、`echolrc_0.4.0_arm64.deb`、`echolrc-0.4.0-1.x86_64.rpm`、`echolrc-0.4.0-1.aarch64.rpm`、`SHA256SUMS-linux.txt`。
-- Android：`dist/android/EchoLRC-0.4.0-arm64-v8a-debug.apk`（约 61 MB，debug 签名；发布前请换成自己的 release keystore）。
+- Windows：`packaging/windows/installer.nsi`（NSIS MUI2），产物 `dist-win/EchoLRC-0.4.1-win64-setup.exe`；当前副本在 `dist/EchoLRC-0.4.1-win64-setup.exe`。
+- Linux：`scripts/linux/build_packages.py`，产物在 `dist/linux/`：`echolrc_0.4.1_amd64.deb`、`echolrc_0.4.1_arm64.deb`、`echolrc-0.4.1-1.x86_64.rpm`、`echolrc-0.4.1-1.aarch64.rpm`、`SHA256SUMS-linux.txt`。
+- Android：`dist/android/EchoLRC-0.4.1-arm64-v8a-debug.apk`（约 61 MB，debug 签名；发布前请换成自己的 release keystore）。
 - 校验和见 `dist/SHA256SUMS.txt`。
 - Git 标签：本地仓库有 `v0.4.0-src`（核心源码阶段）与 `v0.4.0`（完整交付）。发布脚本/CI 示例见 `.github/workflows/` 与 [docs/RELEASE.md](docs/RELEASE.md)。
-- 已发布：GitHub 仓库 [lymemm/EchoLRC](https://github.com/lymemm/EchoLRC)，Release [v0.4.0](https://github.com/lymemm/EchoLRC/releases/tag/v0.4.0) 已附全部 6 个安装包与 `SHA256SUMS.txt`。
+- 已发布：GitHub 仓库 [lymemm/EchoLRC](https://github.com/lymemm/EchoLRC)，当前版本 [v0.4.1](https://github.com/lymemm/EchoLRC/releases/tag/v0.4.1)（Windows 安装器、Android 正式签名 APK、Linux GUI ELF、4 个 Linux CLI 包、模型直链清单与校验和）。
 
 ## 目录结构
 
@@ -415,7 +417,7 @@ python scripts/linux/build_packages.py `
 - 识别分段来自 whisper.cpp 的句级时间戳；词级对齐（WhisperX）尚未内置。
 - 5 分钟分块目前无重叠；长音频时间戳依赖 whisper.cpp 每块的 10ms 精度时间戳与统一偏移，尚无跨块全局校准优化。
 - 人声分离/热词词典（prompt 可用）/GPU CUDA 需用户自行配置与构建（`ECHOLRC_WITH_VULKAN=ON` 或外部 faster-whisper）。
-- Linux deb/rpm 仅含 CLI；Linux GUI 以独立 ELF `EchoLRC-0.4.0-linux-x64-gui` 交付（CI 构建，依赖系统 Qt 6.4+），尚未打进 deb/rpm。
+- Linux deb/rpm 仅含 CLI；Linux GUI 以独立 ELF `EchoLRC-0.4.1-linux-x64-gui` 交付（CI 构建，依赖系统 Qt 6.4+），尚未打进 deb/rpm。
 - Windows 内置 FFmpeg 为 GPL 共享构建（不是因为需要 GPL 组件，而是 BtbN 仅提供 GPL 预编译共享版）。如需要完全 LGPL，可自行替换同目录 DLL 与 ffmpeg.exe。
 - Android 为 debug 签名、debuggable 构建（APK 约 61 MB，含未 strip 调试信息的本地库）；发布到应用商店前需要 release 签名与 `assembleRelease`。
 - 发布前修复：`onWhisperAbort` 误把 `std::function::operator bool` 当取消结果（非空回调恒真），导致 GUI/批量队列在 whisper 编码阶段返回 `-6`——已改为真正调用回调；`whisper_full` 的 `detect_language` 是“仅检测语言”开关，正常 auto 识别必须为 `false`，已修正；deb 的 `postinst` 必须 LF 换行且 `echolrc` 符号链接必须包内相对。详见 [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)。

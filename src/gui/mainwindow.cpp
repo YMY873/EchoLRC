@@ -6,6 +6,7 @@
 #include "echolrc/log.hpp"
 #include "controls.h"
 #include "flowlayout.h"
+#include "projectpanel.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -19,6 +20,10 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QDockWidget>
+#include <QEvent>
+#include <QMouseEvent>
+#include <QCursor>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
@@ -44,11 +49,14 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QScreen>
+#include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTableWidget>
+#include <QTextStream>
 #include <QTimer>
 #include <QToolButton>
 #include <QSettings>
@@ -168,7 +176,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setAcceptDrops(true);
     {
         // 恢复界面偏好（在构建控件前读取，供语言下拉框/主题下拉框初始化）
-        const QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+        const std::unique_ptr<QSettings> _settings(ui::appSettings());
+        const QSettings &settings = *_settings;
         uiTheme_ = settings.value(QStringLiteral("ui/theme"), QStringLiteral("dark")).toString();
         if (uiTheme_ != QLatin1String("dark") && uiTheme_ != QLatin1String("light") && uiTheme_ != QLatin1String("auto")) uiTheme_ = QStringLiteral("dark");
         const QString envLang = qEnvironmentVariable("ECHOLRC_UI_LANG");
@@ -235,7 +244,7 @@ void MainWindow::buildMenu() {
     edit->addAction(ui::tr("时间轴整体 -0.5 秒"), this, [this]() { onShift(-0.5); });
     edit->addAction(ui::tr("时间轴整体 +0.5 秒"), this, [this]() { onShift(0.5); });
 
-    // 窗口(&W)：各面板可折叠/隐藏（显示/隐藏开关），并可恢复默认布局
+    // 窗口(&W)：可停靠工具窗口的显隐开关 + 恢复默认布局
     QMenu *windowMenu = menuBar()->addMenu(ui::tr("窗口(&W)"));
     auto addPanelAction = [&](const char *labelZh, int panelIndex) {
         QAction *act = windowMenu->addAction(ui::tr(labelZh));
@@ -244,11 +253,12 @@ void MainWindow::buildMenu() {
         connect(act, &QAction::triggered, this, [this, panelIndex](bool checked) { onPanelToggle(panelIndex, checked); });
         return act;
     };
-    panelActionQueue_ = addPanelAction("任务队列", 0);
-    panelActionSettings_ = addPanelAction("识别参数", 1);
-    panelActionTransport_ = addPanelAction("播放器", 2);
-    panelActionTimeline_ = addPanelAction("时间轴可视化", 3);
-    panelActionEditor_ = addPanelAction("歌词与时间轴校对", 4);
+    panelActionProject_ = addPanelAction("项目目录", 0);
+    panelActionQueue_ = addPanelAction("任务队列", 1);
+    panelActionSettings_ = addPanelAction("识别参数", 2);
+    panelActionTransport_ = addPanelAction("播放器", 3);
+    panelActionTimeline_ = addPanelAction("时间轴", 4);
+    panelActionEditor_ = addPanelAction("歌词校对", 5);
     windowMenu->addSeparator();
     panelActionResetLayout_ = windowMenu->addAction(ui::tr("恢复默认布局"));
     connect(panelActionResetLayout_, &QAction::triggered, this, &MainWindow::resetLayout);
@@ -321,52 +331,70 @@ QLabel *makeFieldLabel(const QString &text) {
 }  // namespace
 
 void MainWindow::buildUi() {
-    auto *central = new QWidget(this);
-    central->setObjectName("centralWidget");
-    auto *root = new QVBoxLayout(central);
-    root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(0);
+    // ---------- JetBrains 风格工具窗口工作区 ----------
+    // 不再使用固定 QSplitter 布局：每个区域都是 QDockWidget，可拖动到左右、上下、底部停靠、合并为标签页或浮动为独立窗口；
+    // 大小由用户拖动分隔线决定并持久化到 QSettings（ui/dockState + ui/dockGeometry）。
+    if (!layoutSaveTimer_) {
+        layoutSaveTimer_ = new QTimer(this);
+        layoutSaveTimer_->setSingleShot(true);
+        layoutSaveTimer_->setInterval(350);
+        connect(layoutSaveTimer_, &QTimer::timeout, this, &MainWindow::saveLayoutState);
+    }
+    setDockNestingEnabled(true);
+    setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks | QMainWindow::AllowNestedDocks);
+    setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
+    setCorner(Qt::TopLeftCorner, Qt::LeftDockWidgetArea);
+    setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+    setCorner(Qt::TopRightCorner, Qt::RightDockWidgetArea);
+    setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
 
-    // 说明：不再绘制品牌大顶栏——工程软件只需菜单栏 + 工作区。语言/外观/日志都在「设置」菜单中。
-    auto *body = new QWidget();
-    auto *bodyLay = new QVBoxLayout(body);
-    bodyLay->setContentsMargins(10, 8, 10, 6);
-    bodyLay->setSpacing(0);
+    auto makeDock = [this](const QString &title, const QString &name, QWidget *content, int index, Qt::DockWidgetAreas areas = Qt::AllDockWidgetAreas) -> QDockWidget * {
+        auto *dock = new QDockWidget(title, this);
+        dock->setObjectName(name);
+        dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
+        dock->setAllowedAreas(areas);
+        content->setParent(nullptr);
+        dock->setWidget(content);
+        // 使用 QDockWidget 原生标题栏：Qt 自带完整的拖拽停靠、双击浮动、标签合并、右键可停靠区域菜单与无障碍支持
+        connect(dock, &QDockWidget::visibilityChanged, this, [this](bool) {
+            if (restoringLayout_) return;
+            syncPanelActions();
+            scheduleSaveLayout();
+        });
+        connect(dock, &QDockWidget::topLevelChanged, this, [this](bool) {
+            if (restoringLayout_) return;
+            scheduleSaveLayout();
+        });
+        return dock;
+    };
 
-    // ---------- 主水平分割：任务队列 | 右侧面板组 ----------
-    auto *mainSplit = new QSplitter(Qt::Horizontal);
-    mainSplit_ = mainSplit;
-    mainSplit->setHandleWidth(8);
-    mainSplit->setChildrenCollapsible(true);
-    mainSplit->setObjectName("mainSplit");
+    // ============================================================
+    // 0) 项目目录工具窗口（JetBrains Project 视图）：选择文件夹作为项目根，懒加载目录树
+    // ============================================================
+    projectPanel_ = new ProjectPanel();
+    projectPanel_->setObjectName("projectPanel");
+    connect(projectPanel_, &ProjectPanel::audioFilesRequested, this, &MainWindow::addAudioPaths);
+    connect(projectPanel_, &ProjectPanel::folderRequested, this, &MainWindow::addFolderPath);
+    dockProject_ = makeDock(ui::tr("项目"), QStringLiteral("dockProject"), projectPanel_, 0);
+    dockProject_->setMinimumWidth(170);
+    {
+        const std::unique_ptr<QSettings> _st(ui::appSettings());
+        const QSettings &st = *_st;
+        const QString savedDir = st.value(QStringLiteral("ui/projectDir")).toString();
+        if (!savedDir.isEmpty()) projectPanel_->setRootPath(savedDir, true);
+    }
 
-    // ---------- 左侧：任务队列（工具窗口样式） ----------
-    auto *leftCard = new QFrame();
-    leftCard->setObjectName("card");
-    leftCard->setMinimumWidth(250);
-    leftCard->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-    auto *leftLay = new QVBoxLayout(leftCard);
+    // ============================================================
+    // 1) 任务队列工具窗口
+    // ============================================================
+    auto *queueContent = new QWidget();
+    queueContent->setObjectName("dockContent");
+    queueContent_ = queueContent;
+    auto *leftLay = new QVBoxLayout(queueContent);
     leftLay->setContentsMargins(0, 0, 0, 0);
     leftLay->setSpacing(0);
 
-    auto *queueHeader = new QFrame();
-    queueHeader->setObjectName("panelHeader");
-    auto *queueHeaderLay = new QHBoxLayout(queueHeader);
-    queueHeaderLay->setContentsMargins(12, 8, 8, 6);
-    queueHeaderLay->setSpacing(6);
-    auto *queueTitle = new QLabel(ui::tr("任务队列"));
-    queueTitle->setObjectName("sectionTitle");
-    queueSummary_ = new ElidedLabel(ui::tr("0 个任务"));
-    queueSummary_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    queueSummary_->setObjectName("muted");
-    queueHeaderLay->addWidget(queueTitle);
-    queueHeaderLay->addWidget(queueSummary_, 1);
-    auto *queueFoldBtn = makeHeaderButton(QStringLiteral("▾"), ui::tr("隐藏任务队列"), QStringLiteral("headerButton"));
-    connect(queueFoldBtn, &QToolButton::clicked, this, [this]() { onPanelToggle(0, false); });
-    queueHeaderLay->addWidget(queueFoldBtn);
-    leftLay->addWidget(queueHeader);
-
-    // 工具条：自适应流式布局（宽度不足时折行，不再互相挤压）
+    // 工具条：自适应（宽度不足折行）
     auto *toolRow = new QHBoxLayout();
     toolRow->setContentsMargins(10, 6, 10, 6);
     toolRow->setSpacing(6);
@@ -389,7 +417,9 @@ void MainWindow::buildUi() {
 
     taskList_ = new QListWidget();
     taskList_->setSelectionMode(QAbstractItemView::SingleSelection);
-    taskList_->setMinimumWidth(220);
+    taskList_->setMinimumWidth(0);
+    taskList_->setMinimumHeight(40);
+    taskList_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     taskList_->setToolTip(ui::tr("选中任务后可在右侧校对歌词时间轴与文本"));
     taskList_->setFrameShape(QFrame::NoFrame);
     taskList_->setFont(QApplication::font());
@@ -399,7 +429,7 @@ void MainWindow::buildUi() {
     });
     {
         auto *listWrap = new QVBoxLayout();
-        listWrap->setContentsMargins(8, 0, 8, 8);
+        listWrap->setContentsMargins(0, 0, 0, 0);
         listWrap->addWidget(taskList_, 1);
         leftLay->addLayout(listWrap, 1);
     }
@@ -418,6 +448,11 @@ void MainWindow::buildUi() {
     currentProgress_->setTextVisible(true);
     progressRow->addWidget(currentProgress_, 1);
     footLay->addLayout(progressRow);
+
+    queueSummary_ = new ElidedLabel(ui::tr("0 个任务"));
+    queueSummary_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    queueSummary_->setObjectName("muted");
+    footLay->addWidget(queueSummary_);
 
     auto *ctrlOuter = new QWidget();
     auto *ctrlRow = new FlowLayout(ctrlOuter, 6, 6);
@@ -447,52 +482,19 @@ void MainWindow::buildUi() {
     footLay->addWidget(tip);
     leftLay->addWidget(footer);
 
-    // ---------- 右侧：垂直分割的四个面板（识别参数 / 播放器 / 时间轴 / 歌词校对） ----------
-    auto *right = new QSplitter(Qt::Vertical);
-    right_ = right;
-    right->setObjectName("rightSplit");
-    right->setHandleWidth(8);
-    right->setChildrenCollapsible(true);
-    right->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    dockQueue_ = makeDock(ui::tr("任务队列"), QStringLiteral("dockQueue"), queueContent, 1);
+    dockQueue_->setMinimumWidth(200);
 
-    auto makePanelHeader = [this](const QString &title, const QString &hint, int panelIndex, QLabel **titleOut, QLabel **hintOut) {
-        auto *hdr = new QFrame();
-        hdr->setObjectName("panelHeader");
-        auto *hl = new QHBoxLayout(hdr);
-        hl->setContentsMargins(12, 8, 8, 6);
-        hl->setSpacing(8);
-        auto *chev = makeHeaderButton(QStringLiteral("▾"), ui::tr("折叠/隐藏此面板（可在「窗口」菜单重新显示）"), QStringLiteral("headerButton"));
-        connect(chev, &QToolButton::clicked, this, [this, panelIndex]() { onPanelToggle(panelIndex, !panelVisible(panelIndex)); });
-        auto *t = new QLabel(title);
-        t->setObjectName("sectionTitle");
-        auto *h = new QLabel(hint);
-        h->setObjectName("muted");
-        h->setWordWrap(true);
-        h->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        hl->addWidget(chev);
-        hl->addWidget(t);
-        hl->addWidget(h, 1);
-        if (titleOut) *titleOut = t;
-        if (hintOut) *hintOut = h;
-        return hdr;
-    };
-
-    // ----- 1) 识别参数面板 -----
-    auto *settingsBox = new QFrame();
-    settingsBox->setObjectName("card");
-    settingsBox->setMinimumHeight(64);
-    auto *settingsLay = new QVBoxLayout(settingsBox);
-    settingsLay->setContentsMargins(0, 0, 0, 0);
-    settingsLay->setSpacing(0);
-    settingsLay->addWidget(makePanelHeader(ui::tr("识别参数"), QString(), 1, nullptr, nullptr));
-    auto *settingsBody = new QWidget();
-    auto *settingsBodyLay = new QVBoxLayout(settingsBody);
-    settingsBodyLay->setContentsMargins(12, 0, 12, 12);
+    // ============================================================
+    // 2) 识别参数（放入滚动区以支持任意停靠高度/窄宽度；窄宽度自动由 4 列切为 2 列表单）
+    // ============================================================
+    settingsBody_ = new QWidget();
+    settingsBody_->setObjectName("settingsBody");
+    auto *settingsBodyLay = new QVBoxLayout(settingsBody_);
+    settingsBodyLay->setContentsMargins(10, 6, 10, 10);
     settingsBodyLay->setSpacing(8);
+    settingsBody_->installEventFilter(this);
 
-    auto makeCombo = [](AppComboBox *&combo) {
-        combo = new AppComboBox();
-    };
     engineCombo_ = new AppComboBox();
     for (const auto &e : listEngines()) {
         QString name = QString::fromStdString(e.name);
@@ -505,40 +507,43 @@ void MainWindow::buildUi() {
     }
     engineCombo_->setToolTip(ui::tr("由你手动选择推理引擎，程序不会自动切换或联网下载"));
     connect(engineCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &MainWindow::onEngineChanged);
+    engineCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     modelCombo_ = new AppComboBox();
     modelCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    modelCombo_->setMinimumWidth(76);
     modelCombo_->setToolTip(ui::tr("模型来自本地模型目录；可点击右侧按钮导入任意本地模型"));
     languageCombo_ = new AppComboBox();
     languageCombo_->addItems({"auto", "zh", "en", "yue", "ja", "ko", "fr", "de", "es", "ru"});
     languageCombo_->styleEditable();
+    languageCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    languageCombo_->setMinimumWidth(76);
     languageCombo_->setToolTip(ui::tr("auto 为自动检测；也可手动输入 onnx 语言代码"));
     threadsSpin_ = new QSpinBox();
     threadsSpin_->setRange(0, 128);
     threadsSpin_->setSpecialValueText(ui::tr("自动"));
     threadsSpin_->setToolTip(ui::tr("0 = 自动使用全部 CPU 逻辑线程"));
     threadsSpin_->setMinimumHeight(30);
+    threadsSpin_->setMinimumWidth(76);
+    threadsSpin_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
-    auto *grid = new QGridLayout();
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(8);
-    grid->setVerticalSpacing(8);
-    grid->setColumnMinimumWidth(0, 60);
-    grid->setColumnMinimumWidth(2, 60);
-    grid->setColumnStretch(1, 3);
-    grid->setColumnStretch(3, 2);
-    grid->addWidget(makeFieldLabel(ui::tr("推理引擎")), 0, 0);
-    grid->addWidget(engineCombo_, 0, 1);
-    grid->addWidget(makeFieldLabel(ui::tr("本地模型")), 0, 2);
-    grid->addWidget(modelCombo_, 0, 3);
-    grid->addWidget(makeFieldLabel(ui::tr("识别语言")), 1, 0);
-    grid->addWidget(languageCombo_, 1, 1);
-    grid->addWidget(makeFieldLabel(ui::tr("CPU 线程")), 1, 2);
-    grid->addWidget(threadsSpin_, 1, 3);
+    settingsGrid_ = new QGridLayout();
+    settingsGrid_->setContentsMargins(0, 0, 0, 0);
+    settingsGrid_->setHorizontalSpacing(8);
+    settingsGrid_->setVerticalSpacing(8);
+    engineLabel_ = makeFieldLabel(ui::tr("推理引擎"));
+    modelLabel_ = makeFieldLabel(ui::tr("本地模型"));
+    languageLabel_ = makeFieldLabel(ui::tr("识别语言"));
+    threadsLabel_ = makeFieldLabel(ui::tr("CPU 线程"));
     engineHint_ = new QLabel();
     engineHint_->setObjectName("muted");
     engineHint_->setWordWrap(true);
-    grid->addWidget(engineHint_, 2, 0, 1, 4);
-    auto *recRow = new QHBoxLayout();
+    engineHint_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+
+    auto *recWidget = new QWidget();
+    recWidget->setObjectName("recommendRow");
+    recWidget->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    auto *recRow = new QHBoxLayout(recWidget);
+    recRow->setContentsMargins(0, 0, 0, 0);
     recRow->setSpacing(8);
     auto *recTag = new QLabel(ui::tr("设备建议"));
     recTag->setObjectName("recommendPill");
@@ -546,13 +551,16 @@ void MainWindow::buildUi() {
     recommendLabel_ = new QLabel();
     recommendLabel_->setObjectName("muted");
     recommendLabel_->setWordWrap(true);
-    recommendLabel_->setMinimumWidth(60);
-    recRow->addWidget(recTag);
+    recommendLabel_->setMinimumWidth(40);
+    recommendLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    recRow->addWidget(recTag, 0, Qt::AlignTop);
     recRow->addWidget(recommendLabel_, 1);
-    grid->addLayout(recRow, 3, 0, 1, 4);
-    settingsBodyLay->addLayout(grid);
+    recommendRow_ = recWidget;
+    settingsFormCols_ = 4;
+    relayoutSettingsForm();
+    settingsBodyLay->addLayout(settingsGrid_);
 
-    // 导出格式行（流式布局：窄窗口自动折行，不裁切）
+    // 导出格式行（流式布局：窄窗口自动折行）
     auto *fmtFlowHost = new QWidget();
     fmtFlowHost->setObjectName("thinToolbar");
     auto *fmtRow = new FlowLayout(fmtFlowHost, 12, 6);
@@ -585,7 +593,7 @@ void MainWindow::buildUi() {
     gpuCheck_ = new AppCheckBox(ui::tr("GPU 加速"));
     gpuCheck_->setToolTip(ui::tr("仅在使用支持 GPU 的 whisper.cpp 构建时生效；Android 请勿开启"));
     translateCheck_ = new AppCheckBox(ui::tr("翻译为英文"));
-    for (QCheckBox *c : {fmtLrc_, fmtSrt_, fmtVtt_, fmtTxt_, embedCheck_, backupCheck_, denoiseCheck_, normalizeCheck_, gpuCheck_, translateCheck_})
+    for (QCheckBox *c : {static_cast<QCheckBox *>(fmtLrc_), static_cast<QCheckBox *>(fmtSrt_), static_cast<QCheckBox *>(fmtVtt_), static_cast<QCheckBox *>(fmtTxt_), static_cast<QCheckBox *>(embedCheck_), static_cast<QCheckBox *>(backupCheck_), static_cast<QCheckBox *>(denoiseCheck_), static_cast<QCheckBox *>(normalizeCheck_), static_cast<QCheckBox *>(gpuCheck_), static_cast<QCheckBox *>(translateCheck_)})
         connect(c, &QCheckBox::toggled, this, &MainWindow::syncOptionsToQueue);
     advRow->addWidget(backupCheck_);
     advRow->addWidget(denoiseCheck_);
@@ -593,91 +601,98 @@ void MainWindow::buildUi() {
     advRow->addWidget(gpuCheck_);
     advRow->addWidget(translateCheck_);
     settingsBodyLay->addWidget(advFlowHost);
-    settingsLay->addWidget(settingsBody, 1);
-    settingsBody_ = settingsBody;
-    right->addWidget(settingsBox);
+    settingsBodyLay->addStretch(1);
 
-    // ----- 2) 播放器条 -----
-    auto *transport = new QFrame();
-    transport->setObjectName("playerCard");
-    transport->setMinimumHeight(52);
+    auto *settingsScroll = new QScrollArea();
+    settingsScroll->setObjectName("settingsScroll");
+    settingsScroll->setWidgetResizable(true);
+    settingsScroll->setFrameShape(QFrame::NoFrame);
+    settingsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    settingsScroll->setWidget(settingsBody_);
+    dockSettings_ = makeDock(ui::tr("识别参数"), QStringLiteral("dockSettings"), settingsScroll, 2);
+    dockSettings_->setMinimumWidth(190);
+
+    // ============================================================
+    // 3) 播放器（紧凑单行工具条：播放、文件名、进度滑块、时间）
+    // ============================================================
+    auto *transport = new QWidget();
+    transport->setObjectName("transportBody");
     auto *trLay = new QHBoxLayout(transport);
-    trLay->setContentsMargins(12, 8, 12, 8);
-    trLay->setSpacing(10);
+    trLay->setContentsMargins(10, 6, 10, 8);
+    trLay->setSpacing(8);
     playButton_ = new QPushButton(QStringLiteral("▶"));
     playButton_->setObjectName("playButton");
     playButton_->setToolTip(ui::tr("试听所选任务的音频（本地播放）"));
     connect(playButton_, &QPushButton::clicked, this, &MainWindow::onPlayPause);
     nowPlayingLabel_ = new ElidedLabel(ui::tr("未加载音频"));
     nowPlayingLabel_->setObjectName("nowPlaying");
-    nowPlayingLabel_->setMinimumWidth(70);
-    nowPlayingLabel_->setMaximumWidth(240);
+    nowPlayingLabel_->setMinimumWidth(40);
     nowPlayingLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     nowPlayingLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     positionSlider_ = new QSlider(Qt::Horizontal);
     positionSlider_->setRange(0, 1000);
-    positionSlider_->setMinimumWidth(90);
+    positionSlider_->setMinimumWidth(50);
     positionSlider_->setToolTip(ui::tr("拖动可跳转试听位置"));
     connect(positionSlider_, &QSlider::sliderReleased, this, [this]() {
         if (player_->duration() > 0) player_->setPosition(static_cast<qint64>(positionSlider_->value()) * player_->duration() / 1000);
     });
     auto *clockLabel = new QLabel(QStringLiteral("00:00 / 00:00"));
     clockLabel->setObjectName("clockLabel");
-    clockLabel->setMinimumWidth(96);
+    clockLabel->setMinimumWidth(90);
     clockLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     trLay->addWidget(playButton_);
-    trLay->addWidget(nowPlayingLabel_, 1);
-    trLay->addWidget(positionSlider_, 2);
+    trLay->addWidget(nowPlayingLabel_, 2);
+    trLay->addWidget(positionSlider_, 3);
     trLay->addWidget(clockLabel);
-    right->addWidget(transport);
+    dockTransport_ = makeDock(ui::tr("播放器"), QStringLiteral("dockTransport"), transport, 3);
+    dockTransport_->setMinimumWidth(210);
 
-    // ----- 3) 时间轴 -----
-    auto *timelineCard = new QFrame();
-    timelineCard->setObjectName("card");
-    timelineCard->setMinimumHeight(80);
-    auto *tlLay = new QVBoxLayout(timelineCard);
-    tlLay->setContentsMargins(0, 0, 0, 0);
+    // ============================================================
+    // 4) 时间轴
+    // ============================================================
+    auto *timelineBody = new QWidget();
+    timelineBody->setObjectName("timelineBody");
+    auto *tlLay = new QVBoxLayout(timelineBody);
+    tlLay->setContentsMargins(10, 6, 10, 8);
     tlLay->setSpacing(0);
-    tlLay->addWidget(makePanelHeader(ui::tr("时间轴可视化"), ui::tr("拖动播放器定位试听 · 点击字幕块选中微调"), 2, nullptr, nullptr));
     timeline_ = new TimelineView();
     timeline_->setDuration(0);
-    timeline_->setMinimumHeight(84);
+    timeline_->setMinimumHeight(66);
     timeline_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     connect(timeline_, &TimelineView::segmentClicked, this, &MainWindow::onTimelineClicked);
     tlLay->addWidget(timeline_, 1);
-    right->addWidget(timelineCard);
+    dockTimeline_ = makeDock(ui::tr("时间轴"), QStringLiteral("dockTimeline"), timelineBody, 4);
+    dockTimeline_->setMinimumHeight(100);
+    dockTimeline_->setToolTip(ui::tr("拖动播放器定位试听 · 点击字幕块选中微调"));
 
-    // ----- 4) 歌词校对 -----
-    auto *editorCard = new QFrame();
-    editorCard->setObjectName("card");
-    editorCard->setMinimumHeight(120);
-    auto *editorLay = new QVBoxLayout(editorCard);
-    editorLay->setContentsMargins(0, 0, 0, 0);
-    editorLay->setSpacing(0);
+    // ============================================================
+    // 5) 歌词与时间轴校对
+    // ============================================================
+    auto *editorBody = new QWidget();
+    editorBody->setObjectName("editorBody");
+    auto *editorLay = new QVBoxLayout(editorBody);
+    editorLay->setContentsMargins(10, 6, 10, 8);
+    editorLay->setSpacing(4);
     {
-        auto *hdr = new QFrame();
-        hdr->setObjectName("panelHeader");
-        auto *hl = new QHBoxLayout(hdr);
-        hl->setContentsMargins(12, 8, 8, 6);
-        hl->setSpacing(8);
-        auto *chev = makeHeaderButton(QStringLiteral("▾"), ui::tr("折叠/隐藏此面板（可在「窗口」菜单重新显示）"), QStringLiteral("headerButton"));
-        connect(chev, &QToolButton::clicked, this, [this]() { onPanelToggle(4, !panelVisible(4)); });
+        auto *infoRow = new QHBoxLayout();
+        infoRow->setContentsMargins(0, 0, 0, 0);
+        infoRow->setSpacing(8);
         editorTitle_ = new ElidedLabel(ui::tr("歌词与时间轴校对"));
-    editorTitle_->setMinimumWidth(60);
+        editorTitle_->setMinimumWidth(56);
+        editorTitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         editorTitle_->setObjectName("sectionTitle");
         editorMeta_ = new ElidedLabel(ui::tr("添加音频并识别后在此校对"));
         editorMeta_->setObjectName("editorMetaLabel");
-        editorMeta_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         editorMeta_->setMinimumWidth(40);
-        hl->addWidget(chev);
-        hl->addWidget(editorTitle_);
-        hl->addWidget(editorMeta_, 1);
-        editorLay->addWidget(hdr);
+        editorMeta_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        infoRow->addWidget(editorTitle_, 2);
+        infoRow->addWidget(editorMeta_, 3);
+        editorLay->addLayout(infoRow);
     }
     auto *editorTools = new QWidget();
     editorTools->setObjectName("editorToolbar");
     auto *editorBar = new FlowLayout(editorTools, 6, 6);
-    editorBar->setContentsMargins(12, 0, 12, 8);
+    editorBar->setContentsMargins(0, 0, 0, 4);
     auto *shiftLabel = new QLabel(ui::tr("整体偏移(秒)"));
     shiftLabel->setObjectName("fieldLabel");
     offsetSpin_ = new QDoubleSpinBox();
@@ -725,45 +740,22 @@ void MainWindow::buildUi() {
     segmentTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
     segmentTable_->setSelectionMode(QAbstractItemView::SingleSelection);
     segmentTable_->setFrameShape(QFrame::NoFrame);
-    segmentTable_->setMinimumHeight(72);
+    segmentTable_->setMinimumHeight(56);
     segmentTable_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
     segmentTable_->setToolTip(ui::tr("双击时间或歌词文本即可修改；提交后自动按规范整理（去重叠/修正顺序）"));
     connect(segmentTable_, &QTableWidget::cellChanged, this, &MainWindow::onSegmentCellChanged);
     connect(segmentTable_, &QTableWidget::itemSelectionChanged, this, &MainWindow::onSegmentSelectionChanged);
-    {
-        auto *tableWrap = new QVBoxLayout();
-        tableWrap->setContentsMargins(10, 0, 10, 8);
-        tableWrap->setSpacing(4);
-        tableWrap->addWidget(segmentTable_, 1);
-        detailLabel_ = new QLabel(ui::tr("暂无结果"));
-        detailLabel_->setObjectName("muted");
-        detailLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        detailLabel_->setWordWrap(true);
-        tableWrap->addWidget(detailLabel_);
-        editorLay->addLayout(tableWrap, 1);
-    }
-    right->addWidget(editorCard);
+    editorLay->addWidget(segmentTable_, 1);
+    detailLabel_ = new QLabel(ui::tr("暂无结果"));
+    detailLabel_->setObjectName("muted");
+    detailLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    detailLabel_->setWordWrap(true);
+    editorLay->addWidget(detailLabel_);
+    dockEditor_ = makeDock(ui::tr("歌词校对"), QStringLiteral("dockEditor"), editorBody, 5);
+    dockEditor_->setMinimumHeight(150);
 
-    right->setStretchFactor(0, 0);
-    right->setStretchFactor(1, 0);
-    right->setStretchFactor(2, 0);
-    right->setStretchFactor(3, 1);
-    settingsBox_ = settingsBox;
-    transport_ = transport;
-    timelineCard_ = timelineCard;
-    editorCard_ = editorCard;
-    leftCard_ = leftCard;
-    right->setSizes({260, 54, 190, 420});
-
-    mainSplit->addWidget(leftCard);
-    mainSplit->addWidget(right);
-    mainSplit->setStretchFactor(0, 0);
-    mainSplit->setStretchFactor(1, 1);
-    mainSplit->setSizes({340, 1060});
-    bodyLay->addWidget(mainSplit, 1);
-    root->addWidget(body, 1);
-
-    setCentralWidget(central);
+    docks_ = {dockProject_, dockQueue_, dockSettings_, dockTransport_, dockTimeline_, dockEditor_};
+    applyDefaultDockLayout();
 
     auto *offline = new QLabel(ui::tr("离线 · 无网络请求"));
     offline->setObjectName("statusText");
@@ -771,100 +763,257 @@ void MainWindow::buildUi() {
     statusBar()->addPermanentWidget(offline);
 }
 
-bool MainWindow::panelVisible(int index) const {
-    switch (index) {
-        case 0: return leftCard_ && !leftCard_->isHidden();
-        case 1: return settingsBox_ && !settingsBox_->isHidden();
-        case 2: return transport_ && !transport_->isHidden();
-        case 3: return timelineCard_ && !timelineCard_->isHidden();
-        case 4: return editorCard_ && !editorCard_->isHidden();
+void MainWindow::relayoutSettingsForm() {
+    if (!settingsGrid_ || !settingsBody_) return;
+    const int w = settingsBody_->width() > 0 ? settingsBody_->width() : settingsBody_->sizeHint().width();
+    const int cols = w < 470 ? 2 : 4;
+    if (cols == settingsFormCols_ && settingsGrid_->count() > 0) {
+        // 即使列数不变，首次构建时仍需要填充；已填充过则直接返回
+        return;
     }
-    return true;
+    settingsFormCols_ = cols;
+    QWidget *labels[] = {engineLabel_, modelLabel_, languageLabel_, threadsLabel_};
+    QWidget *fields[] = {engineCombo_, modelCombo_, languageCombo_, threadsSpin_};
+    for (QWidget *x : {static_cast<QWidget *>(engineLabel_), static_cast<QWidget *>(modelLabel_), static_cast<QWidget *>(languageLabel_), static_cast<QWidget *>(threadsLabel_), static_cast<QWidget *>(engineCombo_), static_cast<QWidget *>(modelCombo_), static_cast<QWidget *>(languageCombo_), static_cast<QWidget *>(threadsSpin_), static_cast<QWidget *>(engineHint_), static_cast<QWidget *>(recommendRow_)})
+        settingsGrid_->removeWidget(x);
+    for (int c = 0; c < 4; ++c) {
+        settingsGrid_->setColumnStretch(c, 0);
+        settingsGrid_->setColumnMinimumWidth(c, 0);
+    }
+    if (cols == 4) {
+        settingsGrid_->setColumnMinimumWidth(0, 60);
+        settingsGrid_->setColumnMinimumWidth(2, 60);
+        settingsGrid_->setColumnStretch(1, 3);
+        settingsGrid_->setColumnStretch(3, 2);
+        settingsGrid_->addWidget(engineLabel_, 0, 0);
+        settingsGrid_->addWidget(engineCombo_, 0, 1);
+        settingsGrid_->addWidget(modelLabel_, 0, 2);
+        settingsGrid_->addWidget(modelCombo_, 0, 3);
+        settingsGrid_->addWidget(languageLabel_, 1, 0);
+        settingsGrid_->addWidget(languageCombo_, 1, 1);
+        settingsGrid_->addWidget(threadsLabel_, 1, 2);
+        settingsGrid_->addWidget(threadsSpin_, 1, 3);
+        settingsGrid_->addWidget(engineHint_, 2, 0, 1, 4);
+        settingsGrid_->addWidget(recommendRow_, 3, 0, 1, 4);
+        threadsSpin_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    } else {
+        settingsGrid_->setColumnMinimumWidth(0, 64);
+        settingsGrid_->setColumnStretch(1, 1);
+        for (int r = 0; r < 4; ++r) {
+            settingsGrid_->addWidget(labels[r], r, 0);
+            settingsGrid_->addWidget(fields[r], r, 1);
+        }
+        settingsGrid_->addWidget(engineHint_, 4, 0, 1, 2);
+        settingsGrid_->addWidget(recommendRow_, 5, 0, 1, 2);
+        threadsSpin_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    settingsGrid_->invalidate();
+    settingsBody_->updateGeometry();
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == settingsBody_ && event->type() == QEvent::Resize) {
+        const int cols = settingsBody_->width() < 470 ? 2 : 4;
+        if (cols != settingsFormCols_) relayoutSettingsForm();
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::applyDefaultDockLayout() {
+    if (docks_.isEmpty()) return;
+    const bool wasRestoring = restoringLayout_;
+    restoringLayout_ = true;
+    // 先把浮动窗口收回来、显示全部面板并解除旧的标签组合
+    for (QDockWidget *d : docks_) {
+        if (!d) continue;
+        if (d->isFloating()) d->setFloating(false);
+        d->show();
+    }
+    for (QDockWidget *d : docks_) removeDockWidget(d);
+
+    // 左列：项目目录（上） + 任务队列（下）上下分栏
+    addDockWidget(Qt::LeftDockWidgetArea, dockProject_);
+    splitDockWidget(dockProject_, dockQueue_, Qt::Vertical);
+    // 右列：识别参数 / 播放器 / 时间轴 / 歌词校对
+    addDockWidget(Qt::RightDockWidgetArea, dockSettings_);
+    splitDockWidget(dockSettings_, dockTransport_, Qt::Vertical);
+    splitDockWidget(dockTransport_, dockTimeline_, Qt::Vertical);
+    splitDockWidget(dockTimeline_, dockEditor_, Qt::Vertical);
+    for (QDockWidget *d : docks_) {
+        if (d) d->show();
+    }
+    restoringLayout_ = wasRestoring;
+    syncPanelActions();
+}
+
+void MainWindow::applyDefaultLayoutSizes() {
+    if (docks_.size() < 6) return;
+    // 只在面板处于停靠状态时设置尺寸（浮动的面板不参与 resizeDocks）
+    bool allDocked = true;
+    for (QDockWidget *d : docks_) if (!d || d->isFloating()) { allDocked = false; break; }
+    if (!allDocked) { dockSizesPending_ = false; return; }
+    const int mb = menuBar() ? menuBar()->sizeHint().height() : 0;
+    const int sb = statusBar() ? statusBar()->sizeHint().height() : 0;
+    // 可用高度（QMainWindow 内容区）扣除菜单栏、状态栏与 3 条分隔线；绝不让请求高度超过可用空间，
+    // 否则 QMainWindow 会在空间不足时把最后一个面板自动折叠隐藏（曾导致默认布局看不到歌词校对面板）。
+    const int avail = std::max(420, height() - mb - sb - 10);
+    int w = width();
+    bool narrow = w < 1080;
+    // 左列宽：常规 335px；窄窗口（<1080）缩为 280px；极窄 (<940) 为 250px
+    int leftW = w >= 1080 ? 335 : (w >= 940 ? 280 : 250);
+    const int rightW = std::max(480, w - leftW - 5);
+    resizeDocks({dockProject_, dockQueue_, dockSettings_, dockTransport_, dockTimeline_, dockEditor_},
+                {leftW, leftW, rightW, rightW, rightW, rightW}, Qt::Horizontal);
+    // 右列垂直分配：识别参数 ~25%，播放器 ~8%，时间轴 ~19%，歌词校对占剩余（最多）
+    const int hSettings = std::clamp(static_cast<int>(avail * 0.255), 196, 260);
+    const int hTransport = std::clamp(static_cast<int>(avail * 0.085), 56, 84);
+    const int hTimeline = std::clamp(static_cast<int>(avail * 0.185), 100, 172);
+    const int hEditor = std::max(110, avail - hSettings - hTransport - hTimeline - 15);
+    resizeDocks({dockSettings_, dockTransport_, dockTimeline_, dockEditor_},
+                {hSettings, hTransport, hTimeline, hEditor}, Qt::Vertical);
+    // 左列：项目目录约 38%，任务队列约 62%（多留空间给队列）
+    const int hProject = std::clamp(static_cast<int>(avail * 0.38), 120, 360);
+    resizeDocks({dockProject_, dockQueue_}, {hProject, std::max(140, avail - hProject - 5)}, Qt::Vertical);
+    dockSizesPending_ = false;
+    (void)narrow;
+}
+
+void MainWindow::onDocksChanged() {
+    syncPanelActions();
+    scheduleSaveLayout();
+}
+
+void MainWindow::scheduleSaveLayout() {
+    if (restoringLayout_ || !layoutSaveTimer_) return;
+    layoutSaveTimer_->start();
+}
+
+void MainWindow::addAudioPaths(const QStringList &files) {
+    int added = 0;
+    for (const QString &f : files) {
+        std::string err;
+        if (queue_.addFile(QFile::encodeName(f).toStdString(), &err)) ++added;
+        else statusBar()->showMessage(QString::fromStdString(err), 5000);
+    }
+    if (added > 0) statusBar()->showMessage(ui::tr("已添加 %1 个音频文件").arg(added), 4000);
+    QMetaObject::invokeMethod(this, [this]() { applySnapshot(queue_.snapshot()); }, Qt::QueuedConnection);
+}
+
+void MainWindow::addFolderPath(const QString &dir) {
+    if (dir.isEmpty()) return;
+    auto files = queue_.addFolder(QFile::encodeName(dir).toStdString(), true);
+    if (files.empty()) {
+        statusBar()->showMessage(ui::tr("该文件夹内没有支持的音频文件（MP3/WAV/FLAC/M4A）"), 5000);
+        return;
+    }
+    statusBar()->showMessage(ui::tr("已从文件夹添加 %1 个音频文件").arg(files.size()), 4000);
+    applySnapshot(queue_.snapshot());
+}
+
+bool MainWindow::panelVisible(int index) const {
+    if (index < 0 || index >= docks_.size()) return false;
+    QDockWidget *d = docks_[index];
+    return d && !d->isHidden();
 }
 
 void MainWindow::onPanelToggle(int index, bool visible) {
-    QWidget *w = nullptr;
-    switch (index) {
-        case 0: w = leftCard_; break;
-        case 1: w = settingsBox_; break;
-        case 2: w = transport_; break;
-        case 3: w = timelineCard_; break;
-        case 4: w = editorCard_; break;
+    if (index < 0 || index >= docks_.size()) return;
+    QDockWidget *d = docks_[index];
+    if (!d) return;
+    if (visible) {
+        d->show();
+        d->raise();
+    } else {
+        d->hide();
     }
-    if (!w) return;
-    w->setHidden(!visible);
     syncPanelActions();
-    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
-    settings.setValue(QStringLiteral("ui/panelVisible"), visibleMask());
-    settings.sync();
+    scheduleSaveLayout();
 }
 
 int MainWindow::visibleMask() const {
-    // 面板显隐：显示时记录在 QSettings，用于下次启动/语言切换后恢复。
     int mask = 0;
-    for (int i = 0; i < 5; ++i) if (panelVisible(i)) mask |= (1 << i);
+    for (int i = 0; i < docks_.size(); ++i) if (panelVisible(i)) mask |= (1 << i);
     return mask;
 }
 
 void MainWindow::syncPanelActions() {
-    QAction *acts[5] = {panelActionQueue_, panelActionSettings_, panelActionTransport_, panelActionTimeline_, panelActionEditor_};
-    for (int i = 0; i < 5; ++i) {
+    QAction *acts[6] = {panelActionProject_, panelActionQueue_, panelActionSettings_, panelActionTransport_, panelActionTimeline_, panelActionEditor_};
+    for (int i = 0; i < 6; ++i) {
         if (acts[i]) {
             const QSignalBlocker b(acts[i]);
             acts[i]->setChecked(panelVisible(i));
         }
     }
-    if (panelActionResetLayout_) {
-        // 「恢复默认布局」始终可点
-    }
 }
 
 void MainWindow::resetLayout() {
-    for (int i = 0; i < 5; ++i) {
-        QWidget *w = nullptr;
-        switch (i) {
-            case 0: w = leftCard_; break; case 1: w = settingsBox_; break; case 2: w = transport_; break;
-            case 3: w = timelineCard_; break; case 4: w = editorCard_; break;
-        }
-        if (w) w->setHidden(false);
-    }
-    if (mainSplit_) mainSplit_->setSizes({340, std::max(600, width() - 360)});
-    if (right_) right_->setSizes({260, 54, 190, 420});
-    syncPanelActions();
-    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
-    settings.setValue(QStringLiteral("ui/panelVisible"), 31);
-    settings.remove(QStringLiteral("ui/mainSizes"));
-    settings.remove(QStringLiteral("ui/rightSizes"));
-    settings.sync();
+    if (docks_.size() < 6) return;
+    applyDefaultDockLayout();
+    dockSizesPending_ = true;
+    QTimer::singleShot(80, this, [this]() {
+        if (!dockSizesPending_) return;
+        applyDefaultLayoutSizes();
+        scheduleSaveLayout();
+        statusBar()->showMessage(ui::tr("当前布局已恢复为默认"), 3000);
+    });
 }
 
 void MainWindow::saveLayoutState() {
-    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+    if (restoringLayout_ || docks_.size() < 6) return;
+    const std::unique_ptr<QSettings> _settings(ui::appSettings());
+    QSettings &settings = *_settings;
+    settings.setValue(QStringLiteral("ui/dockState"), saveState(1));
+    settings.setValue(QStringLiteral("ui/dockGeometry"), saveGeometry());
     settings.setValue(QStringLiteral("ui/panelVisible"), visibleMask());
-    if (mainSplit_) settings.setValue(QStringLiteral("ui/mainSizes"), QVariantList{mainSplit_->size().width() > 0 ? mainSplit_->sizes().value(0) : 340, mainSplit_->sizes().value(1, 1000)});
-    if (right_) { const QList<int> sz = right_->sizes(); QVariantList v; for (int x : sz) v << x; settings.setValue(QStringLiteral("ui/rightSizes"), v); }
-    settings.setValue(QStringLiteral("ui/geometry"), saveGeometry());
+    settings.remove(QStringLiteral("ui/mainSizes"));
+    settings.remove(QStringLiteral("ui/rightSizes"));
 }
 
 void MainWindow::restoreLayoutState() {
-    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
-    const QString envMask = qEnvironmentVariable("ECHOLRC_UI_PANELS");
-    const int mask = (!envMask.isEmpty()) ? envMask.toInt() : settings.value(QStringLiteral("ui/panelVisible"), 31).toInt();
-    for (int i = 0; i < 5; ++i) {
-        if (!(mask & (1 << i))) {
-            QWidget *w = nullptr;
-            switch (i) {
-                case 0: w = leftCard_; break; case 1: w = settingsBox_; break; case 2: w = transport_; break;
-                case 3: w = timelineCard_; break; case 4: w = editorCard_; break;
-            }
-            if (w) w->setHidden(true);
-        }
+    if (docks_.size() < 6) return;
+    restoringLayout_ = true;
+    const std::unique_ptr<QSettings> _settings(ui::appSettings());
+    QSettings &settings = *_settings;
+    bool restored = false;
+    const QByteArray st = settings.value(QStringLiteral("ui/dockState")).toByteArray();
+    if (!st.isEmpty()) restored = restoreState(st, 1);
+    if (!st.isEmpty() && !restored) {
+        // 旧版本保存的是 QSplitter 尺寸，不能直接迁移到 QDockWidget 布局：忽略并回到默认布局
+        restoreGeometry(settings.value(QStringLiteral("ui/dockGeometry")).toByteArray());
     }
-    const QVariantList ms = settings.value(QStringLiteral("ui/mainSizes")).toList();
-    if (mainSplit_ && ms.size() == 2) mainSplit_->setSizes({ms[0].toInt(), ms[1].toInt()});
-    const QVariantList rs = settings.value(QStringLiteral("ui/rightSizes")).toList();
-    if (right_ && rs.size() == 4) right_->setSizes({rs[0].toInt(), rs[1].toInt(), rs[2].toInt(), rs[3].toInt()});
+    const QString envMask = qEnvironmentVariable("ECHOLRC_UI_PANELS");
+    if (!envMask.isEmpty()) {
+        const int mask = envMask.toInt();
+        for (int i = 0; i < docks_.size(); ++i) docks_[i]->setVisible(mask & (1 << i));
+        restored = false;
+    }
+    // 说明：旧版（0.4.0 及以前）用 ui/panelVisible 位掩码 + QSplitter 尺寸保存布局；新版（0.4.1 起）用 ui/dockState（QMainWindow::saveState）
+    // 保存完全自由的停靠/浮动/标签化布局。若迁移旧位掩码（只有 5 位，第 6 位歌词校对为 0）会把歌词校对面板误隐藏，
+    // 因此没有 ui/dockState 时一律使用默认布局（全部面板可见），不再读取旧位掩码。
+    if (!envMask.isEmpty() || !restored) {
+        dockSizesPending_ = true;
+        applyDefaultLayoutSizesPending();
+    } else {
+        dockSizesPending_ = false;
+    }
+    restoringLayout_ = false;
     syncPanelActions();
+}
+
+void MainWindow::applyDefaultLayoutSizesPending() {
+    // 等 QMainWindow 完成首轮布局与显示后再调整，否则会被初始均分布局覆盖
+    QTimer::singleShot(80, this, [this]() {
+        if (dockSizesPending_) applyDefaultLayoutSizes();
+    });
+}
+
+void MainWindow::showEvent(QShowEvent *event) {
+    QMainWindow::showEvent(event);
+    if (dockSizesPending_) {
+        QTimer::singleShot(80, this, [this]() {
+            if (dockSizesPending_) applyDefaultLayoutSizes();
+        });
+    }
 }
 
 
@@ -1069,7 +1218,8 @@ void MainWindow::saveCurrentConfig() {
     if (fmtVtt_ && fmtVtt_->isChecked()) cfg.formats.push_back("vtt");
     if (fmtTxt_ && fmtTxt_->isChecked()) cfg.formats.push_back("txt");
     saveConfig(defaultConfigPath(), cfg);
-    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+    const std::unique_ptr<QSettings> _settings(ui::appSettings());
+    QSettings &settings = *_settings;
     settings.setValue(QStringLiteral("ui/language"), ui::english() ? QStringLiteral("en") : QStringLiteral("zh"));
     settings.setValue(QStringLiteral("ui/theme"), uiTheme_);
 }
@@ -1084,7 +1234,8 @@ void MainWindow::applyTheme(const QString &theme) {
     }
     QApplication::setPalette(ui::palette());
     qApp->setStyleSheet(ui::styleSheet());
-    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+    const std::unique_ptr<QSettings> _settings(ui::appSettings());
+    QSettings &settings = *_settings;
     settings.setValue(QStringLiteral("ui/theme"), uiTheme_);
     if (timeline_) timeline_->update();
     for (QWidget *w : QApplication::allWidgets()) {
@@ -1125,7 +1276,8 @@ void MainWindow::setUiLanguage(const QString &lang) {
     // 保存当前识别参数（语言切换会重建界面控件）
     saveCurrentConfig();
     ui::setEnglish(en);
-    QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+    const std::unique_ptr<QSettings> _settings(ui::appSettings());
+    QSettings &settings = *_settings;
     settings.setValue(QStringLiteral("ui/language"), en ? QStringLiteral("en") : QStringLiteral("zh"));
     rebuildUiForLanguage();
     statusBar()->showMessage(ui::english() ? QStringLiteral("Interface language switched to English")
@@ -1145,11 +1297,22 @@ void MainWindow::rebuildUiForLanguage() {
     // 保存布局与面板显隐到 QSettings，重建后恢复
     saveLayoutState();
     const QByteArray oldGeometry = saveGeometry();
-    // 清空指针，重建全部控件
-    QWidget *oldCentral = takeCentralWidget();
-    if (oldCentral) oldCentral->deleteLater();
-    leftCard_ = nullptr; right_ = nullptr; settingsBox_ = nullptr; transport_ = nullptr; timelineCard_ = nullptr; editorCard_ = nullptr; settingsBody_ = nullptr;
-    panelActionQueue_ = panelActionSettings_ = panelActionTransport_ = panelActionTimeline_ = panelActionEditor_ = panelActionResetLayout_ = nullptr;
+    // 拆除旧的停靠工具窗口（此时菜单尚在，先清空菜单中引用旧 dock 的动作）
+    menuBar()->clear();
+    for (QDockWidget *d : docks_) {
+        if (!d) continue;
+        removeDockWidget(d);
+        d->setParent(nullptr);
+        d->deleteLater();
+    }
+    docks_.clear();
+    dockProject_ = dockQueue_ = dockSettings_ = dockTransport_ = dockTimeline_ = dockEditor_ = nullptr;
+    projectPanel_ = nullptr;  // widget 随 dock 一并销毁
+    settingsBody_ = nullptr; queueContent_ = nullptr; editorBody_ = nullptr;
+    settingsGrid_ = nullptr; engineLabel_ = modelLabel_ = languageLabel_ = threadsLabel_ = recommendRow_ = nullptr;
+    settingsFormCols_ = 0; dockSizesPending_ = true;
+    panelActionProject_ = panelActionQueue_ = panelActionSettings_ = panelActionTransport_ = panelActionTimeline_ = panelActionEditor_ = nullptr;
+    panelActionResetLayout_ = nullptr;
     taskList_ = nullptr; queueSummary_ = nullptr; nowPlayingLabel_ = nullptr; playButton_ = nullptr;
     startButton_ = nullptr; pauseButton_ = nullptr; currentProgress_ = nullptr; positionSlider_ = nullptr;
     engineCombo_ = nullptr; modelCombo_ = nullptr; languageCombo_ = nullptr; threadsSpin_ = nullptr;
@@ -1160,7 +1323,6 @@ void MainWindow::rebuildUiForLanguage() {
     detailLabel_ = nullptr; engineHint_ = nullptr; recommendLabel_ = nullptr; queueSummary_ = nullptr;
     currentTaskId_ = 0; lastSnapshot_ = QueueSnapshot{};
     buildUi();
-    menuBar()->clear();
     buildMenu();
     // 恢复识别参数与模型
     {
@@ -1879,6 +2041,54 @@ void MainWindow::prepareScreenshotForTest() {
             if (ok1 && ok2 && w >= 860 && h >= 560) resize(w, h);
         }
     }
+    {
+        const QString proj = qEnvironmentVariable("ECHOLRC_UI_PROJECT");
+        if (!proj.isEmpty() && projectPanel_) {
+            projectPanel_->setRootPath(proj, true);
+            projectPanel_->expandForTest(1);
+        }
+    }
+    // ---- 布局/停靠自动化验证钩子（仅测试/离屏截图使用，不影响正常启动） ----
+    // ECHOLRC_UI_TABIFY=dockA,dockB[,dockC,dockD] 将指定工具窗口合并为标签页（后者激活）
+    {
+        const QStringList spec = qEnvironmentVariable("ECHOLRC_UI_TABIFY").split(',', Qt::SkipEmptyParts);
+        for (int i = 0; i + 1 < spec.size(); i += 2) {
+            auto *a = findChild<QDockWidget *>(spec[i]);
+            auto *b = findChild<QDockWidget *>(spec[i + 1]);
+            if (a && b) { tabifyDockWidget(a, b); b->show(); b->raise(); }
+        }
+    }
+    // ECHOLRC_UI_FLOAT=dockName 让指定工具窗口浮动为独立窗口（便于截图/测试）
+    {
+        const QStringList spec = qEnvironmentVariable("ECHOLRC_UI_FLOAT").split(',', Qt::SkipEmptyParts);
+        for (const QString &name : spec) {
+            if (auto *d = findChild<QDockWidget *>(name)) {
+                d->setFloating(true);
+                d->resize(460, 300);
+                d->show();
+                d->raise();
+            }
+        }
+    }
+    if (!qEnvironmentVariableIsEmpty("ECHOLRC_UI_DEBUG_DOCKS")) {
+        QTimer::singleShot(650, this, [this]() {
+            QStringList out;
+            for (QDockWidget *d : docks_) {
+                out << QStringLiteral("%1[area=%2 float=%3 hidden=%4 geom=%5,%6 %7x%8]")
+                    .arg(d->objectName()).arg(int(dockWidgetArea(d))).arg(d->isFloating()).arg(d->isHidden())
+                    .arg(d->geometry().x()).arg(d->geometry().y()).arg(d->width()).arg(d->height());
+            }
+            QFile f(QStringLiteral("echolrc-dock-debug.txt"));
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+                QTextStream ts(&f);
+                ts << QStringLiteral("MainWindow %1x%2\n").arg(width()).arg(height()) << out.join("\n") << QStringLiteral("\n");
+                for (QDockWidget *dw : docks_) {
+                    QWidget *w = dw ? dw->widget() : nullptr;
+                    ts << dw->objectName() << " widget=" << (w ? w->metaObject()->className() : "null") << "\n";
+                }
+            }
+        });
+    }
     // 使用内置示例分段展示时间轴与编辑表的版式（不写任何文件）
     std::vector<Segment> demo = {
         {0.0, 2.6, "晚风轻轻吹过安静的街道"},
@@ -1916,6 +2126,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
             return;
         }
     }
+    if (layoutSaveTimer_) layoutSaveTimer_->stop();
     saveLayoutState();
     if (player_) player_->stop();
     queue_.clear(true);

@@ -5,7 +5,12 @@
 #include <QPalette>
 #include <QString>
 
+class QSettings;
+
 namespace ui {
+
+// 应用设置（组织/应用名 lymemm/EchoLRC）。测试时设置 ECHOLRC_UI_SETTINGS_INI 可重定向到隔离的 ini 文件。
+QSettings *appSettings();
 
 // 界面语言：false = 简体中文（源语言），true = English
 bool english();

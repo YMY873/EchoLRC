@@ -6,9 +6,16 @@
 
 #include <QMainWindow>
 #include <QMediaPlayer>
+#include <QVector>
 #include <memory>
 
 class QAction;
+class QDockWidget;
+class QShowEvent;
+class QCloseEvent;
+class QEvent;
+class QGridLayout;
+class ProjectPanel;
 class AppComboBox;
 class AppCheckBox;
 class QAudioOutput;
@@ -23,7 +30,6 @@ class QSlider;
 class QSpinBox;
 class QTableWidget;
 class QTimer;
-class QSplitter;
 class TimelineView;
 
 class MainWindow : public QMainWindow {
@@ -37,8 +43,10 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void onAddFiles();
@@ -71,7 +79,14 @@ private slots:
 
 private:
     void buildUi();
-    void buildSettingsPanel();
+    void relayoutSettingsForm();
+    void applyDefaultDockLayout();
+    void applyDefaultLayoutSizes();
+    void applyDefaultLayoutSizesPending();
+    void onDocksChanged();
+    void scheduleSaveLayout();
+    void addAudioPaths(const QStringList &files);
+    void addFolderPath(const QString &dir);
     void buildMenu();
     void applyConfigToUi();
     void syncOptionsToQueue();
@@ -121,20 +136,37 @@ private:
     QSpinBox *maxCharsSpin_ = nullptr;
     QDoubleSpinBox *offsetSpin_ = nullptr;
     QAction *logAction_ = nullptr;
+
+    // 可停靠/浮动/标签化的工具窗口：项目目录、任务队列、识别参数、播放器、时间轴、歌词校对
+    QVector<QDockWidget *> docks_;
+    QDockWidget *dockProject_ = nullptr;
+    QDockWidget *dockQueue_ = nullptr;
+    QDockWidget *dockSettings_ = nullptr;
+    QDockWidget *dockTransport_ = nullptr;
+    QDockWidget *dockTimeline_ = nullptr;
+    QDockWidget *dockEditor_ = nullptr;
+    ProjectPanel *projectPanel_ = nullptr;
+    QWidget *settingsBody_ = nullptr;
+    QWidget *queueContent_ = nullptr;
+    QWidget *editorBody_ = nullptr;
+    QGridLayout *settingsGrid_ = nullptr;
+    QWidget *engineLabel_ = nullptr;
+    QWidget *modelLabel_ = nullptr;
+    QWidget *languageLabel_ = nullptr;
+    QWidget *threadsLabel_ = nullptr;
+    QWidget *recommendRow_ = nullptr;
+    int settingsFormCols_ = 0;
+    bool restoringLayout_ = false;
+    bool dockSizesPending_ = true;
+
+    QAction *panelActionProject_ = nullptr;
     QAction *panelActionQueue_ = nullptr;
     QAction *panelActionSettings_ = nullptr;
     QAction *panelActionTransport_ = nullptr;
     QAction *panelActionTimeline_ = nullptr;
     QAction *panelActionEditor_ = nullptr;
     QAction *panelActionResetLayout_ = nullptr;
-    QWidget *leftCard_ = nullptr;
-    class QSplitter *right_ = nullptr;
-    QWidget *settingsBox_ = nullptr;
-    QWidget *settingsBody_ = nullptr;
-    QWidget *transport_ = nullptr;
-    QWidget *timelineCard_ = nullptr;
-    QWidget *editorCard_ = nullptr;
-    QSplitter *mainSplit_ = nullptr;
+
     QString uiTheme_ = QStringLiteral("dark");
     bool pendingStartupTheme_ = false;
     AppCheckBox *fmtLrc_ = nullptr;
@@ -156,5 +188,6 @@ private:
 
     std::unique_ptr<QMediaPlayer> player_;
     std::unique_ptr<QAudioOutput> audioOutput_;
+    QTimer *layoutSaveTimer_ = nullptr;
     QString playingPath_;
 };

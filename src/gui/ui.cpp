@@ -1,4 +1,5 @@
 // EchoLRC 桌面端统一界面设置：中/英文翻译表、深/浅主题调色板与 JetBrains 风格 QSS
+#include <QSettings>
 #include "ui.h"
 
 #include <QHash>
@@ -6,6 +7,15 @@
 #include <unordered_map>
 
 namespace ui {
+
+QSettings *appSettings() {
+    // 隔离设置：ECHOLRC_UI_SETTINGS_INI 指定目录时用该目录下的 EchoLRC.ini（避免离屏测试写入真实用户注册表）
+    if (const QString dir = qEnvironmentVariable("ECHOLRC_UI_SETTINGS_INI"); !dir.isEmpty()) {
+        return new QSettings(dir + QStringLiteral("/EchoLRC.ini"), QSettings::IniFormat);
+    }
+    return new QSettings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+}
+
 namespace {
 
 struct LangState {
@@ -177,6 +187,31 @@ QPushButton#primaryCompact:disabled { background: $PrimaryDisabledBg; color: $Pr
 QPushButton#smallButton { padding: 4px 10px; min-height: 20px; border-radius: 5px; }
 QLabel#queueEmptyHint { color: $TextFaint; padding: 12px; }
 QFrame#queueFooter { background: transparent; border: none; }
+
+/* ---- 可停靠工具窗口（QDockWidget）与项目目录树：JetBrains Tool Window 风格 ---- */
+QDockWidget { color: $Text; font-size: 13px; }
+QWidget#dockContent, QWidget#transportBody, QWidget#timelineBody, QWidget#editorBody, QWidget#settingsBody, QWidget#projectPanel { background: $Panel; border: none; }
+QDockWidget > QWidget { background: $Panel; }
+QDockWidget::title { background: $Panel; color: $Text; text-align: left; padding: 0px; border: none; }
+QMainWindow::separator { background: transparent; width: 5px; height: 5px; }
+QMainWindow::separator:hover { background: $Accent; border-radius: 2px; }
+QMainWindow::separator:vertical { width: 5px; image: none; margin: 0; }
+QMainWindow::separator:horizontal { height: 5px; image: none; margin: 0; }
+QTabBar { background: $Panel; qproperty-drawBase: 0; }
+QTabBar::tab { background: $Panel; color: $TextMuted; padding: 5px 12px; margin-right: 1px; border: none; border-bottom: 2px solid transparent; font-size: 12px; font-weight: 500; min-height: 22px; }
+QTabBar::tab:hover { color: $Text; background: $ItemHover; }
+QTabBar::tab:selected { color: $Text; background: $Panel; border-bottom: 2px solid $Accent; font-weight: 600; }
+QAbstractScrollArea { background: $Panel; }
+QScrollArea#settingsScroll { background: $Panel; border: none; }
+QScrollArea#settingsScroll > QWidget > QWidget { background: $Panel; }
+QTreeWidget#projectTree { background: $Panel; alternate-background-color: $Panel; border: none; outline: 0; padding: 2px 4px 8px 4px; color: $Text; font-size: 13px; }
+QTreeWidget#projectTree::item { min-height: 26px; padding: 1px 3px; border-radius: 4px; border: none; color: $Text; }
+QTreeWidget#projectTree::item:hover { background: $ItemHover; }
+QTreeWidget#projectTree::item:selected { background: $Selection; color: $Text; }
+QTreeWidget#projectTree::branch { background: transparent; }
+QTreeWidget#projectTree::branch:has-children:!has-siblings:closed, QTreeWidget#projectTree::branch:closed:has-children:has-siblings { image: none; border-image: none; }
+QLabel#projectPathLabel { color: $Text; font-weight: 600; font-size: 12px; padding-left: 2px; }
+QLabel#projectEmptyTitle { color: $Text; font-weight: 600; font-size: 13px; }
 )QSS";
 
 QString expandQss() {

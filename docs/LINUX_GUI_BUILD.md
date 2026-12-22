@@ -1,6 +1,6 @@
 # EchoLRC Linux 桌面版（Qt 6 GUI）中文编译与 Wayland 运行说明
 
-> 本文只提供中文版。EchoLRC 的 Linux GUI 基于 **Qt 6 Widgets + Qt 6 Multimedia**，与 Windows 桌面端共用同一套 `src/gui/` 源码（任务队列、播放器、时间轴自绘控件、歌词校对表、中/英文界面、深/浅主题）。
+> 本文只提供中文版。EchoLRC 的 Linux GUI 基于 **Qt 6 Widgets + Qt 6 Multimedia**，与 Windows 桌面端共用同一套 `src/gui/` 源码（项目目录树、可停靠/浮动/标签化工具窗口、任务队列、播放器、时间轴自绘控件、歌词校对表、中/英文界面、深/浅主题）。v0.4.1 起桌面端不再有固定的品牌大顶栏：菜单栏只有「文件 / 编辑 / 窗口 / 设置 / 帮助」，「设置」里切换界面语言、外观主题（深/浅/跟随系统）与本地日志（默认关闭）；「窗口」里显隐六个工具窗口并可恢复默认布局。Project、Task queue、Transcription settings、Player、Timeline、Lyrics proofreading 都是 `QDockWidget`，可拖到任意停靠区或拖出主窗口浮动，拖到另一面板上合并为标签页。
 
 ## 1. 支持范围与前置条件
 
@@ -59,17 +59,17 @@ sudo pacman -S --needed base-devel cmake ninja pkgconf \
 
 ## 2.5 直接使用现成二进制（可选）
 
-Release 资产 `EchoLRC-0.4.0-linux-x64-gui` 是 CI 在 Ubuntu 24.04（Qt 6.4.2、GCC、glibc 2.39）上真实编译的 x86_64 ELF（4.4 MB）：
+Release 资产 `EchoLRC-0.4.1-linux-x64-gui` 是 CI 在 Ubuntu 24.04（Qt 6.4.2、GCC、glibc 2.39）上真实编译的 x86_64 ELF（约 4.5 MB）：
 
 ```bash
-chmod +x EchoLRC-0.4.0-linux-x64-gui
+chmod +x EchoLRC-0.4.1-linux-x64-gui
 # Ubuntu 24.04 运行库（若已装开发包则自带）
 sudo apt install libqt6widgets6 libqt6multimedia6 qt6-wayland ffmpeg fonts-noto-cjk
-./EchoLRC-0.4.0-linux-x64-gui
+./EchoLRC-0.4.1-linux-x64-gui
 # 指定深/浅主题与中/英文（不影响持久配置）：
-./EchoLRC-0.4.0-linux-x64-gui --ui-theme dark --ui-lang zh
+./EchoLRC-0.4.1-linux-x64-gui --ui-theme dark --ui-lang zh
 # 在 CI 同一方式做离屏截图自测（不需要显示器）：
-QT_QPA_PLATFORM=offscreen ./EchoLRC-0.4.0-linux-x64-gui --screenshot out.png
+QT_QPA_PLATFORM=offscreen ./EchoLRC-0.4.1-linux-x64-gui --screenshot out.png
 ```
 
 > 该可执行文件动态链接系统的 Qt 6（要求 ≥ 6.4，glibc ≥ 2.39）。Debian 12 / Ubuntu 22.04 等旧发行版请按第 3 节在本机源码编译；若需 AppImage 等自带 Qt 的分发形式，请自行用 linuxdeploy 打包。
@@ -141,7 +141,7 @@ mkdir -p ~/.local/share/echolrc/models
 
 - **内置 sherpa-onnx 运行库**：从 deb/rpm 安装时位于 `/usr/lib/echolrc/sherpa-onnx/`（`libsherpa-onnx-c-api.so`、`libonnxruntime.so`），内核会自动从该路径加载。**从源码运行**时：把官方 sherpa-onnx v1.10.45 Linux 共享库（x64: `sherpa-onnx-v1.10.45-linux-x64-shared/lib`；arm64: `sherpa-onnx-v1.10.45-linux-aarch64-shared-cpu/lib`）里的上述两个 `.so` 放到 `./sherpa/lib/`（相对当前工作目录）或 `$HOME/.local/lib/echolrc/sherpa-onnx/`（源码搜索 `exeDir/engines/sherpa-onnx/lib`、`exeDir/sherpa/lib` 等；也可直接 `export LD_LIBRARY_PATH=<目录>`），或干脆 `sudo apt install ./echolrc_0.4.0_amd64.deb` 后直接用安装好的 `echolrc-cli`（GUI 仍从源码运行亦可，共用库路径 `/usr/lib/echolrc/sherpa-onnx` 会被内核搜索）。
 - **faster-whisper**：源码运行时需系统 Python 3.10+ 且 `pip install faster-whisper`（ctranslate2/PyAV 等）。安装 deb/rpm 时包内已含嵌入式 Python 3.12 运行时（`/usr/lib/echolrc/python`）。模型目录放到 `~/.local/share/echolrc/models/faster-whisper/<名称>/` 或 GUI 导入。
-- **界面语言 / 外观**：GUI 顶栏右侧有“界面语言（简体中文 / English）”与“外观主题（深色 / 浅色 / 跟随系统）”两个下拉框，菜单 **设置(&S)** 中也可切换；选择立即生效并写入配置文件。启动参数可临时覆盖：`--ui-lang zh|en`、`--ui-theme dark|light`。`跟随系统` 通过 `QGuiApplication::styleHints()->colorScheme()` 读取桌面深/浅色偏好（Qt 6.5+；Wayland 下由 compositor 的 `org.freedesktop.appearance` 端口提供）。
+- **界面语言 / 外观**：GUI 菜单「设置」有“界面语言（简体中文 / English）”与“外观主题（深色 / 浅色 / 跟随系统）”两个下拉框，菜单 **设置(&S)** 中也可切换；选择立即生效并写入配置文件。启动参数可临时覆盖：`--ui-lang zh|en`、`--ui-theme dark|light`。`跟随系统` 通过 `QGuiApplication::styleHints()->colorScheme()` 读取桌面深/浅色偏好（Qt 6.5+；Wayland 下由 compositor 的 `org.freedesktop.appearance` 端口提供）。
 
 ## 5. Wayland 适配说明与运行（重点）
 
@@ -221,7 +221,7 @@ bash scripts/linux/build_gui.sh
 - [ ] `ffmpeg -version` 正常
 - [ ] 至少一个模型存在（内置 tiny 或导入的 ggml/sherpa/faster-whisper 模型）
 - [ ] `QT_QPA_PLATFORM=wayland`（原生）或默认会话下启动成功，应用图标/窗口归组正确
-- [ ] 顶栏右侧“界面语言 / 外观主题”切换后窗口立即变化并重启后保持
+- [ ] 菜单「设置」“界面语言 / 外观主题”切换后窗口立即变化并重启后保持
 
 ---
 

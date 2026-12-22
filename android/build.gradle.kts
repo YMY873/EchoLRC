@@ -1,4 +1,4 @@
-val echolrcVersion = "0.4.0"
+val echolrcVersion = "0.4.1"
 
 plugins {
     id("com.android.application") version "9.4.1" apply false

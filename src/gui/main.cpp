@@ -10,6 +10,7 @@
 #include <QFont>
 #include <QMessageBox>
 #include <QSettings>
+#include <memory>
 #include <QStyleHints>
 #include <QGuiApplication>
 #include <QWindow>
@@ -46,7 +47,8 @@ int main(int argc, char **argv) {
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
     {
         // 启动时按已保存偏好初始化调色板与 QSS（MainWindow 构造时会再次同步主题）
-        const QSettings settings(QStringLiteral("lymemm"), QStringLiteral("EchoLRC"));
+        const std::unique_ptr<QSettings> _settings(ui::appSettings());
+        const QSettings &settings = *_settings;
         const QString envTheme = qEnvironmentVariable("ECHOLRC_UI_THEME");
         const QString theme = envTheme.isEmpty() ? settings.value(QStringLiteral("ui/theme"), QStringLiteral("dark")).toString() : envTheme;
         bool darkMode = true;
@@ -113,6 +115,7 @@ int main(int argc, char **argv) {
         // 等待事件循环完成布局与渲染
         QTimer::singleShot(900, &app, [&]() {
             window.grab().save(shot);
+            window.close();  // 触发 closeEvent：保存停靠布局与窗口几何（测试恢复用）
             app.quit();
         });
     }
