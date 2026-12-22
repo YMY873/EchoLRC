@@ -4,7 +4,6 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -119,7 +118,13 @@ jobs:
           cp -r android/. build-android-project/
           cd build-android-project
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
-          bash gradlew --no-daemon assembleDebug
+          # Maven Central 偶发 HTTP 429（Too Many Requests）：最多重试 4 次；其他错误同样等待后重试由 Gradle 重新解析依赖
+          for attempt in 1 2 3 4; do
+            if bash gradlew --no-daemon assembleDebug; then exit 0; fi
+            echo "Gradle assembleDebug 第 ${attempt} 次失败（可能是依赖仓库 429），10s 后重试…"
+            sleep 10
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: echolrc-android-ci-debug
