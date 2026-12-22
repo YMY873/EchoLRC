@@ -100,6 +100,7 @@
                 <Button
                     android:id="@+id/btnAddAudio"
                     style="@style/EchoButton.Primary"
+                    android:layout_height="wrap_content"
                     android:layout_width="0dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="8dp"
@@ -109,6 +110,7 @@
                 <Button
                     android:id="@+id/btnImportModel"
                     style="@style/EchoButton"
+                    android:layout_height="wrap_content"
                     android:layout_width="0dp"
                     android:layout_weight="1"
                     android:minHeight="46dp"
@@ -119,6 +121,7 @@
             <Button
                 android:id="@+id/btnStart"
                 style="@style/EchoButton.Primary"
+                    android:layout_height="wrap_content"
                 android:layout_width="match_parent"
                 android:minHeight="48dp"
                 android:layout_marginBottom="8dp"
@@ -135,6 +138,7 @@
                 <Button
                     android:id="@+id/btnPause"
                     style="@style/EchoButton"
+                    android:layout_height="wrap_content"
                     android:layout_width="0dp"
                     android:layout_weight="1"
                     android:minHeight="40dp"
@@ -144,6 +148,7 @@
                 <Button
                     android:id="@+id/btnCancel"
                     style="@style/EchoButton"
+                    android:layout_height="wrap_content"
                     android:layout_width="0dp"
                     android:layout_weight="1"
                     android:minHeight="40dp"
@@ -153,6 +158,7 @@
                 <Button
                     android:id="@+id/btnClear"
                     style="@style/EchoButton"
+                    android:layout_height="wrap_content"
                     android:layout_width="0dp"
                     android:layout_weight="1"
                     android:minHeight="40dp"
