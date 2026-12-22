@@ -78,7 +78,6 @@ UI 层（Qt 桌面 GUI / Android Java+JNI）
 | 可选人声分离 | ⚠️ 接口已留 | 配置 `separationCommand`，由用户提供本地 Demucs/MDX/UVR 命令 |
 | 磁盘模型持久化、断点恢复 | ✅ Android | 前台服务 + 任务状态持久化；中断任务标记为失败可重试 |
 | 零网络权限 | ✅ Android | Manifest 不含 `INTERNET`，无任何网络调用代码 |
-| 三端本地运行日志 | ✅ 桌面 / Android | 桌面写 `桌面/EchoLRC-Logs/echolrc-日期.log`；Android 写 `Download/EchoLRC-Logs/echolrc-日期.log`；不联网 |
 
 ## 支持平台与架构
 
@@ -139,8 +138,6 @@ echolrc config show | set <key>=<value>    查看/修改本地配置
 echolrc doctor                             显示环境信息与自检
 echolrc --version
 ```
-
-运行日志在 Windows/Linux 桌面端的 `EchoLRC-Logs/echolrc-YYYYMMDD.log`（首次写入时自动创建；该目录不可写时依次回退到程序目录、系统临时目录下的 `EchoLRC-Logs`）；`echolrc doctor` 会显示实际使用的日志目录与文件。详见下文「隐私与离线声明」。
 
 识别常用选项：
 
@@ -214,7 +211,6 @@ echolrc inspect "夜曲.mp3"
 - **任务控制**：暂停/继续、取消全部、清除已完成；应用被系统杀掉后重启，中断的「运行中」任务自动标记为失败并保留已完成结果。
 - **语言与格式**：Spinner 选择 `auto/zh/en/yue/ja/ko` 与 5 组导出格式；勾选「写入 MP3 歌词」。
 - **设备建议**：手机不推荐 large 系列；推荐 tiny/base 或 small-Q5；线程数上限默认 6。
-- **运行日志**：写入系统「下载」目录下的 `EchoLRC-Logs/echolrc-日期.log`（Android 10+ 通过 MediaStore 写入，无需额外权限；主界面底部有提示）。写不出去时先保存在应用私有 `files/logs/`，下次启动或任务结束时自动重试。
 
 > 注意：内置引擎是 whisper.cpp；若导入 `.onnx`（SenseVoice/Paraformer）模型，当前 Android 版本不会自动用 sherpa-onnx 推理，需要用扩展适配器（桌面）或在后续版本加入 ONNX 运行时。
 
@@ -269,7 +265,6 @@ echolrc inspect "夜曲.mp3"
 - **无网络代码**：核心、CLI、Qt GUI、Android 均不调用 HTTP/socket；Android Manifest 不声明 `INTERNET`，只声明 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`（与 AndroidX 自动加入的内部权限）。
 - **无账号、无遥测、无广告、无远程开关、无内容审查**。
 - **数据只在本机**：Windows 配置在 `%APPDATA%\EchoLRC`，音频输出写在用户选择的目录；Linux 输出在 `--out` 或音频同目录，配置在 `~/.config/echolrc`；Android 全部在应用私有目录 `/data/data/com.lymemm.echolrc/files`，导出才经 SAF 写入用户选择的文件夹。
-- **运行日志（三端本地，不联网）**：C++ 核心/CLI/桌面 GUI 共用 `include/echolrc/log.hpp` + `src/core/log.cpp` 的日志组件，记录启动、FFmpeg 预处理参数与退出码、模型加载、识别失败原因、导出失败原因、任务结果等，不含音频内容或模型数据。Windows/Linux 桌面默认写入 `桌面/EchoLRC-Logs/echolrc-YYYYMMDD.log`（按天分文件，保留最近 14 个日志文件；桌面目录不可写时依次回退到「程序所在目录/EchoLRC-Logs」「系统临时目录/EchoLRC-Logs」；环境变量 `ECHOLRC_LOG_DIR` 可强制指定目录，`ECHOLRC_LOG_LEVEL=debug|info|warn|error` 调整级别，默认 `info`）。Android 由 JNI 日志 sink 转发给 `AppLog`，写入 `Download/EchoLRC-Logs/echolrc-日期.log`（Android 10+ 用 MediaStore，无需存储权限；写失败先保存在私有 `files/logs/` 并自动重试；可选 `adb logcat -s EchoLRC` 仍可用）。可在系统文件管理器中直接查看或删除日志目录；日志文件不参与任何上传。
 - **临时文件**：预处理 WAV 写在系统临时目录的 `echolrc-<pid>-<timestamp>` 目录，识别结束即删除；如果系统 TEMP 不可写，会回退到当前目录 `echolrc-tmp-<pid>`。Android 工作目录在 `files/work/<任务id>`。
 - **模型**：只来自内置资产或用户手动导入；不下载。
 
@@ -361,7 +356,6 @@ python scripts/linux/build_packages.py `
 | Windows GUI 渲染 | ✅ 使用 `--screenshot docs/screenshots/gui-main.png`（1420×880）渲染；逐像素检查确认任务列表、参数区、时间轴字幕块（31945 个蓝色像素）、歌词表均有内容。无可用 vision 模型，未做人工观感评审 |
 | Windows 安装包 | ✅ NSIS 3.11 编译成功（94.6 MB），包含 GUI/CLI、内置模型、FFmpeg、文档、卸载程序；结构可用 7-Zip 类工具检查。⚠️ **静默安装验证在当前受限环境挂起**（安装器进程未在 25s 内退出），未完成安装→运行→卸载的自动化验证，建议在普通桌面环境手动双击验证 |
 | Android APK 构建 | ✅ Gradle 9.8.1 + AGP 9.4.1 + compileSdk 37 + NDK r27 构建成功（最终约 61 MB，含调试信息）；`aapt dump badging` 确认权限清单（**无 INTERNET**）、原生码 `arm64-v8a`；确认 APK 含 4 个原生库与内置模型；`apksigner verify` 通过（debug 签名） |
-| 三端本地日志组件 | ✅ `echolrc-tests` 新增日志单测（级别过滤、中文目录与中文内容、多行缩进、追加不清空、sink 转发兜底）通过。Windows：CLI 识别中文 MP3 后日志含 FFmpeg 标准化、模型加载、识别分段与导出完成记录；GUI `--screenshot` 后日志写入指定目录并含启动记录。Linux x86_64 / AArch64 交叉编译通过（未在真机验证日志路径）。Android：APK 内确认含 `AppLog`（及 `Api29` 内部类）与 JNI `setLogSink` 符号，**未在真机/模拟器上验证 Download 目录实际写入** |
 | Linux x86_64 ELF | ✅ Zig 交叉编译成功，ELF64 x86_64，glibc 需求 ≤2.28 |
 | Linux ARM64 ELF | ✅ Zig 交叉编译成功（`-DGGML_CPU_REPACK=OFF`），ELF64 AArch64（machine=183） |
 | Linux deb/rpm | ✅ 4 个包生成成功；解析 deb 确认架构 amd64/arm64、依赖 ffmpeg、postinst、文件清单（`/usr/bin/echolrc-cli`、`/usr/bin/echolrc` 相对符号链接、`/usr/share/echolrc/models/ggml-tiny-q5_1.bin`、文档）；rpm 有合法 lead/header、x86_64/aarch64 字符串。✅ **在真实 Debian 13 (trixie) x86_64 虚拟机（SSH，4 vCPU / 2 GB）上 `sudo dpkg -i echolrc_0.4.0_amd64.deb` 安装成功**：`echolrc doctor`、中文 MP3 识别 2 句、显式 zh/en 识别、`batch` 混合 MP3/FLAC/M4A 且 `--language auto` 自动检测中/英文 3/3 并写入嵌套目录 LRC+SRT、`lrc` 转换、`config set/show`、`embed` + `inspect` 回读 USLT+SYLT 及 `.bak` 均通过。⚠️ ARM64 包与 RPM 未在对应真机安装运行 |
@@ -371,7 +365,6 @@ python scripts/linux/build_packages.py `
 - Linux GUI、ARM64 Linux 包、RPM 在真实 RPM 发行版上的安装运行（仅 x86_64 deb 在真实 Debian 虚拟机安装运行；详见上文）。
 - Windows 安装器的静默安装/卸载自动化（见上）。
 - Android 真机/模拟器运行与界面截图（本机有 AVD 系统镜像但 `avdmanager` 要求 JDK 17 并受阻；没有连接的真机）。APK 仅做了构建与静态校验。
-- Android 上「Download/EchoLRC-Logs」的实际落盘、追加行为与 Android 8/9 无存储权限时的私有缓存回退（代码与静态检查已就绪，需真机确认）。
 - sherpa-onnx / faster-whisper 实际推理（仅实现了外部适配器协议与状态展示，未随附推理程序）。
 - 人声分离真实运行（仅接口/配置占位）。
 - Linux GUI 的编译与运行。

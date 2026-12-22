@@ -73,7 +73,6 @@ set(ASRCORE_SOURCES
   src/core/transcriber.cpp
   src/core/export.cpp
   src/core/external_engine.cpp
-  src/core/log.cpp
 )
 set(ECHOLRC_TAGLIB_VERSION "2.x")
 if(ECHOLRC_WITH_TAGLIB)
@@ -111,10 +110,6 @@ endif()
 if(UNIX AND NOT ANDROID)
   find_package(Threads REQUIRED)
   target_link_libraries(asrcore PUBLIC Threads::Threads)
-endif()
-if(WIN32)
-  # 桌面日志目录：SHGetKnownFolderPath（FOLDERID_Desktop）；不支持重定向时回退到当前目录
-  target_link_libraries(asrcore PUBLIC shell32 ole32)
 endif()
 
 # ---------------------------------------------------------------- 服务层（任务队列）
@@ -166,3 +161,4 @@ endif()
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(${CMAKE_BINARY_DIR}/EchoLRCConfigVersion.cmake
   VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
+

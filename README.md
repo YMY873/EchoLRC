@@ -74,7 +74,6 @@ local resources (user models, audio files, output files)
 | Optional vocal separation | ⚠️ hook only | `separationCommand` config placeholder for a user-provided local Demucs/MDX/UVR command |
 | Model persistence, interrupted-task recovery | ✅ Android | foreground service + persisted task JSON; running tasks marked failed after a kill |
 | Zero network permission | ✅ Android | no `INTERNET` in the manifest, no network code |
-| Local run logs on all three platforms | ✅ desktop / Android | Desktop writes `Desktop/EchoLRC-Logs/echolrc-YYYYMMDD.log`; Android writes `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`; fully offline |
 
 ## Platforms
 
@@ -135,8 +134,6 @@ echolrc config show | set <key>=<value> ...   inspect / modify local config
 echolrc doctor                                show environment and self-check
 echolrc --version
 ```
-
-Run logs on Windows/Linux desktop go to `EchoLRC-Logs/echolrc-YYYYMMDD.log` under the user's desktop folder (created on first write; if that folder is not writable the app falls back to `<exe dir>/EchoLRC-Logs`, then `<system temp>/EchoLRC-Logs`). `echolrc doctor` prints the active log folder and file. See "Privacy and offline guarantees" below.
 
 | Option | Meaning |
 |---|---|
@@ -201,7 +198,6 @@ Dark theme (Fusion + stylesheet, independent of the system theme). The UI is Chi
 - **Controls**: pause/resume, cancel all, clear finished. After a kill, interrupted "running" tasks become failed while finished results persist.
 - **Device advice**: large/medium models are discouraged on phones; tiny/base or small-Q5 recommended; threads capped at 6 by default.
 - Imported `.onnx` models are listed but Android currently ships only the whisper.cpp engine; sherpa-onnx on Android is future work.
-- **Run logs**: written to `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log` (via MediaStore on Android 10+, no extra permission needed; the main screen footer mentions it). If writing fails the entries stay in private `files/logs/` and are retried at next launch or task end.
 
 ## Models and tiers
 
@@ -252,7 +248,6 @@ Enabling embedding for non-MP3 files returns a Chinese error from the core; Andr
 - Data stays local: Windows config in `%APPDATA%\EchoLRC`; Linux config in `~/.config/echolrc`; Android everything under `/data/data/com.lymemm.echolrc/files` until you export via SAF.
 - Temp pre-processing WAVs go to `<system temp>/echolrc-<pid>-<timestamp>/` and are deleted after recognition (falls back to `./echolrc-tmp-<pid>` if temp is not writable).
 - Models come from the bundle or the user; nothing is downloaded.
-- Run logs (local only, never uploaded): C++ core/CLI/desktop GUI share the logger in `include/echolrc/log.hpp` + `src/core/log.cpp`, recording startup, FFmpeg preprocessing arguments/exit codes, model loading, failure reasons and export results (no audio content or model data). Desktop default: `Desktop/EchoLRC-Logs/echolrc-YYYYMMDD.log` (one file per day, last 14 kept; fallback to `<exe dir>/EchoLRC-Logs`, then `<system temp>/EchoLRC-Logs`; override with `ECHOLRC_LOG_DIR`, level via `ECHOLRC_LOG_LEVEL=debug|info|warn|error`, default `info`). Android: the JNI log sink forwards to `AppLog`, which writes `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log` (MediaStore on Android 10+: new file on first sync, later syncs read the day's file and rewrite it with old + new content; failed writes are kept in private `files/logs/` and retried; `adb logcat -s EchoLRC` still works).
 
 ## Building from source
 
@@ -306,7 +301,6 @@ Actually exercised on the build machine:
 | Windows GUI rendering | ✅ `--screenshot docs/screenshots/gui-main.png` at 1420×880; pixel analysis shows content in every band (task list, highlights, timeline blocks with ~32k blue pixels). No vision model was available for human-style aesthetic review |
 | Windows installer | ✅ NSIS 3.11 built a 94.6 MB setup. ⚠️ silent-install verification hung in this sandbox (installer process did not exit within 25 s / 180 s), so install→run→uninstall was **not** fully automated here; double-click testing on a normal desktop is recommended |
 | Android APK | ✅ Gradle 9.8.1 + AGP 9.4.1, compileSdk 37, NDK r27: `app-debug.apk` ~61 MB (with debug symbols); `aapt dump badging` shows arm64-v8a, no network permission; APK contains 4 `.so` files and the tiny model; `apksigner verify` passes (debug key) |
-| Local log component | ✅ New `echolrc-tests` log cases pass (level filter, Chinese folder/content, multiline indent, append keeps old lines, sink fallback). Windows: CLI transcription of the Chinese MP3 writes FFmpeg preprocessing, model loading, segment and export lines to the log; GUI `--screenshot` writes its startup line to the chosen log folder. Linux x86_64 / AArch64 cross-compile passes (log paths not exercised on a Linux host). Android: APK contains `AppLog` (and `Api29`) plus the JNI `setLogSink` symbol; **writing to `Download/EchoLRC-Logs` has not been exercised on a device/emulator** |
 | Linux x86_64 ELF | ✅ Zig cross-compiled, ELF64 x86_64, max GLIBC symbol 2.27; **installed and run in a real Debian 13 (trixie) x86_64 VM** |
 | Linux ARM64 ELF | ✅ Zig cross-compiled with `-DGGML_CPU_REPACK=OFF`, ELF64 AArch64 (machine 183) |
 | Linux deb/rpm | ✅ 4 packages built; deb ar members/control/files parsed (amd64/arm64, Depends: ffmpeg, postinst, `/usr/bin/echolrc-cli`, symlink `/usr/bin/echolrc`, model, docs); rpm lead/header valid and arch strings present. ✅ **`sudo dpkg -i echolrc_0.4.0_amd64.deb` on Debian 13 succeeded**; `echolrc doctor`, Chinese MP3 and explicit zh/en transcription, `batch` with mixed MP3/FLAC/M4A (`--language auto`, 3/3, nested output, LRC+SRT), `lrc` conversion, `config set/show`, `embed` + `inspect` (USLT+SYLT, `.bak`) all passed on the VM. ⚠️ ARM64 packages and RPMs were not run on matching machines |
@@ -316,7 +310,6 @@ Not done / not exercised:
 - Running Linux GUI, ARM64 Linux packages, or releasing the RPMs on a real RPM-based system (only the x86_64 deb was installed/run on a real Debian VM).
 - Fully automated Windows installer install/uninstall flow (see above).
 - Android on a real device/emulator (the host has an x86_64 AVD image but `avdmanager` rejected the bundled JDK and the app is arm64-only).
-- Android actual output to `Download/EchoLRC-Logs`, append behavior on successive syncs, and the private-cache fallback on Android 8/9 without storage permission (code and static checks only).
 - Real sherpa-onnx / faster-whisper inference (only the adapter protocol and availability display exist).
 - Vocal separation runtime (hook/config only).
 - Linux GUI build/run.

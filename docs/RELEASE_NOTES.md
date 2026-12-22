@@ -4,8 +4,6 @@
 
 ## 亮点
 
-> **v0.4.0 第二轮打包更新（随 v0.4.0 重新发布，源码至提交 `edb739a`）**：新增独立的三端本地日志组件（`include/echolrc/log.hpp`、`src/core/log.cpp`、`Android AppLog.java`），Windows/Linux 桌面默认写到 `桌面/EchoLRC-Logs/echolrc-YYYYMMDD.log`（不可写时依次回退程序目录、TEMP 下的 `EchoLRC-Logs`；`ECHOLRC_LOG_DIR` 可指定目录，`ECHOLRC_LOG_LEVEL=debug` 输出 FFmpeg 详细调用），Android 写到 `Download/EchoLRC-Logs/echolrc-YYYY-MM-DD.log`（先写私有 `files/logs/`，经 MediaStore 写出，失败重试；不新增权限）。日志记录启动、FFmpeg 预处理、模型加载、识别失败原因、导出与任务队列结果。GUI「帮助 → 打开日志文件夹」，`echolrc doctor` 显示日志位置。新增单测覆盖级别过滤、中文目录/内容、多行消息、追加不覆盖、显式目录与 sink 兜底。Windows/Linux/Android 全部发布资产已用含该组件的二进制重编并重新上传（最新校验值以 Release 中的 `SHA256SUMS.txt` 为准）。
-
 EchoLRC 0.4.0 是首个可交付版本：**纯本地离线**的音频转文字 / 歌词 / 字幕工具，覆盖 Windows x64 桌面端、Linux x64 / ARM64 命令行、Android arm64-v8a 应用。
 
 - **whisper.cpp 真实离线识别**（内置源码 + 官方 MIT 许可 + ggml CPU 后端），无需任何云端 API。
@@ -63,8 +61,7 @@ Windows 启动 `EchoLRC.exe`（或安装后的桌面快捷方式）；Android �
 
 ## 已知问题
 
-- **Windows 安装器可能无法写入目标目录**：部分环境下 NSIS 安装器报「安装中止 / 程序未能完成安装 / 无法写入: D:\EchoLRC\EchoLRC.exe」，根因尚未定位，本轮未修复。运行日志组件只在程序（CLI/GUI）启动后工作，**不会记录安装阶段的失败**；遇到此问题需先排查安装器/安全软件拦截，或使用便携目录中的 `EchoLRC.exe`、`echolrc-cli.exe`。
-- Android 10+ 的 `Download/EchoLRC-Logs` 写入（MediaStore 首次新建、后续读取当天文件并整文件重写为旧+新）仅通过编译与 APK 静态检查，尚未在 Android 真机/模拟器上实测；Android 8/9 无存储权限时可能写不进公共 Download（日志保留在私有 `files/logs/` 等待重试）。
+- **Windows 安装器写权限**：早期版本在普通权限下写入失败（「安装中止 / 程序未能完成安装 / 无法写入: D:\EchoLRC\...」）；现已改为默认申请管理员权限（`RequestExecutionLevel admin`）并安装到 `$PROGRAMFILES64\EchoLRC`，当前用户报告以管理员运行可正常安装。
 - 内置 tiny 模型精度有限（中文可能输出繁体），请导入 larger 模型并人工校对。
 - Linux 仅交付 CLI；GUI 源码可自行在 Linux 上编译。
 - Windows 内置 FFmpeg 为 GPL 共享构建；如发行政策需 LGPL，可自行替换 `ffmpeg/bin` 下的二进制/DLL。

@@ -12,7 +12,7 @@
 |---|---|
 | `CMakeLists.txt` | 顶层 CMake：构建 `libasrcore`、`asrservice`、`echolrc-cli`、`echolrc-tests`，找 Qt6 时追加 `echolrc-gui`，生成安装规则 |
 | `include/echolrc/echolrc.h` | 唯一公共 C++ API：时间轴转换/编辑、模型分级与导入、配置、FFmpeg 预处理、whisper.cpp 识别、导出、MP3 USLT/SYLT、诊断 |
-| `src/core/` | 核心实现：`timeline.cpp` `models.cpp` `audio.cpp` `transcriber.cpp` `external_engine.cpp` `export.cpp` `log.cpp`（三端本地日志组件，公共头文件 `include/echolrc/log.hpp`） |
+| `src/core/` | 核心实现：`timeline.cpp` `models.cpp` `audio.cpp` `transcriber.cpp` `external_engine.cpp` `export.cpp` |
 | `src/service/` | 应用服务层：`TaskQueue`（任务队列、暂停/继续/取消/清空/重试/编辑） |
 | `src/cli/` | `echolrc-cli` 命令行（transcribe/batch/lrc/embed/inspect/models/import/engines/config/doctor） |
 | `src/gui/` | Qt6 Widgets 桌面 GUI（`MainWindow`、`TimelineView`、`main.cpp`） |
@@ -257,8 +257,7 @@ JNI 原生库（`android/app/src/main/jniLibs/arm64-v8a/` 下 4 个 `.so`）的�
 | `ECHOLRC_FFMPEG` | FFmpeg 可执行文件或所在目录（目录下找 `ffmpeg.exe`/`ffmpeg`）。优先级：`--ffmpeg` 参数 > `ECHOLRC_FFMPEG` > 可执行文件旁（`ffmpeg.exe`、`ffmpeg/bin/ffmpeg.exe`、`../ffmpeg/bin/ffmpeg.exe`）> `%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe` > PATH |
 | `ECHOLRC_SHERPA_CMD` | sherpa-onnx 本地外部推理程序命令（带参数前缀也可；CLI 会追加协议参数） |
 | `ECHOLRC_FASTER_WHISPER_CMD` | faster-whisper / WhisperX 本地外部推理程序命令（仅桌面） |
-| `ECHOLRC_LOG_DIR` | 强制指定本地日志目录（只尝试该目录，不再回退）。不设置时桌面端默认 `<桌面>/EchoLRC-Logs`，不可写则依次回退到 `<exe 目录>/EchoLRC-Logs`、`<系统临时目录>/EchoLRC-Logs` |
-| `ECHOLRC_LOG_LEVEL` | 日志级别：`debug` / `info`（默认）/ `warn` / `error`；`debug` 会记录每次 FFmpeg 调用的参数、退出码与错误输出 |
+| `ECHOLRC_DEBUG_PROCESS` | 设为非空时，`runFfmpegToWav` 把参数、退出码、FFmpeg 输出打到 stderr，便于排查解码失败 |
 | `ZIG_EXE` | Zig 工具链脚本使用（见 §2.5） |
 | `TEMP`/`TMP`/`TMPDIR` | nFPM RPM 打包、Zig 编译需要可写目录；若默认 TEMP 不可写，重定向到工程内或用户目录 |
 
@@ -454,7 +453,6 @@ adb logcat -s EchoLRC   # 观察 JNI/服务日志 tag
 4. `testModels`：tiny/base/small/medium/large/SenseVoice/ONNX 分级、移动端适用性、设备建议、引擎解析（含未知引擎）、配置 JSON 往返、模型导入与重名不覆盖、模型扫描、格式 CSV 解析。
 5. `testExport`：4 种格式输出文件存在且内容正确、TXT BOM、非 MP3 启用内嵌报错。
 6. `testDiagnostics`：位于构建时启用 whisper 与 TagLib，版本、线程数等。
-7. `testLog`：日志级别解析、空目录报错、中文目录/中文内容写入、`[级别] [模块]` 格式、多行消息续行缩进、追加不覆盖旧内容、显式 `ECHOLRC_LOG_DIR` 只尝试该目录、不可写路径返回失败、无文件时 `setSink` 转发（含 sink 抛异常被吞）。
 
 构建时若关闭 whisper/TagLib，测试中的 `d.taglibEnabled`/`d.whisperEnabled` 断言需相应调整（当前默认两开关均 ON）。
 
@@ -463,10 +461,9 @@ adb logcat -s EchoLRC   # 观察 JNI/服务日志 tag
 `tests/fixtures/` 的音频由 Windows SAPI 合成（普通话语音 Huihui 与英文 Zira）再经 FFmpeg 转成 16 kHz WAV、MP3、FLAC、M4A（`speech-zh.mp3`、`speech-en.m4a`、`speech-zh.flac` 等）。模型：`resources/models/ggml-tiny-q5_1.bin`。步骤：
 
 ```powershell
-$env:ECHOLRC_LOG_LEVEL = "debug"  # 可选：记录 FFmpeg 参数/退出码与错误输出；默认 info
+$env:ECHOLRC_DEBUG_PROCESS = ""   # 可设为 1 查看 FFmpeg 参数/退出码
 .\build-win\echolrc-cli.exe transcribe tests\fixtures\speech-zh.mp3 --model resources\models\ggml-tiny-q5_1.bin --language zh --out test-out\zh --formats all
 # 预期：退出码 0；输出 speech-zh.lrc/.srt/.vtt/.txt；LRC 含 2 个带时间的分段（tiny 可能输出繁体中文）
-.\build-win\echolrc-cli.exe doctor    # 显示「日志目录 / 当前日志」；识别日志在 <桌面>/EchoLRC-Logs/echolrc-YYYYMMDD.log
 .\build-win\echolrc-cli.exe embed tests\fixtures\speech-zh.mp3 test-out\zh\speech-zh.lrc
 .\build-win\echolrc-cli.exe inspect tests\fixtures\speech-zh.mp3
 # 预期：USLT 有 + 完整 LRC；SYLT 有（2 句），时间与文本正确；原文件旁生成 speech-zh.mp3.bak
@@ -479,7 +476,6 @@ $env:ECHOLRC_LOG_LEVEL = "debug"  # 可选：记录 FFmpeg 参数/退出码与�
 - `prepareAudio` 的临时目录首选 `std::filesystem::temp_directory_path()/echolrc-<pid>-<timestamp>`；若系统临时目录不可写（沙箱/ACL），回退到当前工作目录 `echolrc-tmp-<pid>`；识别结束 `remove_all` 删除。
 - FFmpeg 参数：`-hide_banner -nostdin -loglevel error -y [-ss] -i <input> [-t] [-af ...] -vn -map_metadata -1 -ac 1 -ar 16000 -sample_fmt s16 -c:a pcm_s16le -f wav <out>`；`--denoise` 时 `-af afftdn=nf=-25`，`--normalize` 时 `-af loudnorm=...`；降噪/归一化在整段预处理中做一次，分块时不再重复。
 - 若 WAV 文件头缺 fmt 或 data 长度不完整（流式写入），`wavDurationSeconds` 会按剩余字节数估算。
-- 排查记录统一走本地日志组件（`src/core/log.cpp`）：`transcribe` 记录开始/结束、模型加载、推理失败错误码、自动语言回退；`export` 记录输出目录创建失败、文件写出失败与 MP3 标签写入失败；`task_queue` 记录队列任务结果。原 `ECHOLRC_DEBUG_PROCESS` 环境变量已由日志级别 `ECHOLRC_LOG_LEVEL=debug` 取代。
 
 ### 6.4 手工测试清单
 

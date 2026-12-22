@@ -1,13 +1,11 @@
 // EchoLRC Android JNI 桥接：将 libasrcore 的识别、导出与 MP3 标签能力暴露给 Java
 #include "echolrc/echolrc.h"
-#include "echolrc/log.hpp"
 
 #include <jni.h>
 
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
-#include <mutex>
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,34 +14,6 @@ using namespace echolrc;
 namespace fs = std::filesystem;
 
 namespace {
-
-JavaVM *g_vm = nullptr;
-jclass g_appLogClass = nullptr;
-jmethodID g_appendNative = nullptr;
-std::mutex g_sinkInitMutex;
-
-// C++ Logger sink：把核心/FFmpeg/导出日志经 JNI 转发给 AppLog，由 Java 端统一写出到 Download。
-void nativeLogSink(LogLevel level, const std::string &category, const std::string &message) {
-    if (!g_vm || !g_appLogClass || !g_appendNative) return;
-    JNIEnv *env = nullptr;
-    bool attached = false;
-    jint status = g_vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6);
-    if (status == JNI_EDETACHED) {
-        if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
-        attached = true;
-    } else if (status != JNI_OK) {
-        return;
-    }
-    jstring jcat = env->NewStringUTF(category.c_str());
-    jstring jmsg = env->NewStringUTF(message.c_str());
-    if (jcat && jmsg) {
-        env->CallStaticVoidMethod(g_appLogClass, g_appendNative, static_cast<jint>(level), jcat, jmsg);
-    }
-    if (jcat) env->DeleteLocalRef(jcat);
-    if (jmsg) env->DeleteLocalRef(jmsg);
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    if (attached) g_vm->DetachCurrentThread();
-}
 
 std::string jstringToStd(JNIEnv *env, jstring value) {
     if (!value) return {};
@@ -230,38 +200,6 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_lymemm_echolrc_NativeCore_diagnost
     return stdToJstring(env, json);
 }
 
-extern "C" JNIEXPORT void JNICALL Java_com_lymemm_echolrc_NativeCore_setLogSink(JNIEnv *env, jclass) {
-    std::lock_guard<std::mutex> lock(g_sinkInitMutex);
-    if (!g_appLogClass || !g_appendNative) {
-        // 兜底：JNI_OnLoad 在个别 ROM 上可能找不到应用类；此时再试一次
-        jclass cls = env->FindClass("com/lymemm/echolrc/AppLog");
-        if (cls) {
-            g_appLogClass = static_cast<jclass>(env->NewGlobalRef(cls));
-            g_appendNative = env->GetStaticMethodID(cls, "appendNative", "(ILjava/lang/String;Ljava/lang/String;)V");
-            env->DeleteLocalRef(cls);
-            if (env->ExceptionCheck()) {
-                env->ExceptionClear();
-                g_appendNative = nullptr;
-            }
-        }
-    }
-    Logger::instance().setSink(&nativeLogSink);
-}
-
-extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {
-    g_vm = vm;
-    JNIEnv *env = nullptr;
-    if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK) {
-        jclass cls = env->FindClass("com/lymemm/echolrc/AppLog");
-        if (cls) {
-            g_appLogClass = static_cast<jclass>(env->NewGlobalRef(cls));
-            g_appendNative = env->GetStaticMethodID(cls, "appendNative", "(ILjava/lang/String;Ljava/lang/String;)V");
-            env->DeleteLocalRef(cls);
-            if (env->ExceptionCheck()) {
-                env->ExceptionClear();
-                g_appendNative = nullptr;
-            }
-        }
-    }
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *, void *) {
     return JNI_VERSION_1_6;
 }

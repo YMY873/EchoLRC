@@ -1,8 +1,6 @@
 // 应用服务层：任务队列实现（工作线程串行执行，支持暂停/继续/取消/清空、进度回调）
 #include "task_queue.h"
 
-#include "echolrc/log.hpp"
-
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -448,8 +446,6 @@ void TaskQueue::processTaskById(uint64_t taskId) {
             std::lock_guard<std::mutex> lock(mutex_);
             return cancelActive_;
         });
-    logInfo("task", "任务结束：" + local.inputPath +
-                        (tr.ok ? " → 识别成功，分段 " + std::to_string(tr.segments.size()) : " → 失败：" + tr.error));
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -483,14 +479,12 @@ void TaskQueue::processTaskById(uint64_t taskId) {
             self->state = TaskState::Failed;
             self->error = er.error;
             self->message = "导出失败：" + er.error;
-            logError("task", "任务导出失败：" + local.inputPath + "；" + er.error);
             return;
         }
         self->outputFiles = er.files;
         self->progress = 100;
         self->state = TaskState::Done;
         self->message = "完成";
-        logInfo("task", "任务完成：" + local.inputPath + "，输出 " + std::to_string(er.files.size()) + " 个文件");
     }
 }
 

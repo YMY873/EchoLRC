@@ -1,7 +1,6 @@
-// EchoLRC 桌面端主窗口实现
+﻿// EchoLRC 桌面端主窗口实现
 #include "mainwindow.h"
 
-#include "echolrc/log.hpp"
 #include "timelineview.h"
 
 #include <QAbstractItemView>
@@ -224,14 +223,6 @@ void MainWindow::buildMenu() {
     edit->addAction(QStringLiteral("时间轴整体 +0.5 秒"), this, [this]() { onShift(0.5); });
 
     QMenu *help = menuBar()->addMenu(QStringLiteral("帮助(&H)"));
-    help->addAction(QStringLiteral("打开日志文件夹"), this, [this]() {
-        const std::string dir = Logger::instance().directory().empty() ? defaultLogDirectory() : Logger::instance().directory();
-        const QString qdir = QString::fromStdString(dir);
-        QDir().mkpath(qdir);
-        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(qdir))) {
-            statusBar()->showMessage(QStringLiteral("无法打开日志文件夹: %1").arg(qdir), 5000);
-        }
-    });
     help->addAction(QStringLiteral("环境诊断…"), this, &MainWindow::onDiagnostics);
     help->addAction(QStringLiteral("关于 EchoLRC…"), this, &MainWindow::onAbout);
 }
@@ -700,8 +691,6 @@ void MainWindow::onAddFolder() {
 
 void MainWindow::onStart() {
     syncOptionsToQueue();
-    logInfo("gui", "开始识别：队列任务 " + std::to_string(queue_.snapshot().pending) + " 个；模型: " +
-                       defaultModelPath() + "；语言: " + queue_.options().language);
     if (!modelCombo_->currentData().isValid() || defaultModelPath().empty()) {
         QMessageBox::information(this, QStringLiteral("需要本地模型"),
                                  QStringLiteral("还没有可用模型。\n请点击“导入模型…”选择本地 whisper.cpp ggml-*.bin 模型"
@@ -1167,9 +1156,8 @@ void MainWindow::onPlayerDuration(qint64 duration) {
 
 void MainWindow::onDiagnostics() {
     auto d = diagnostics();
-    const std::string logDir = Logger::instance().directory().empty() ? defaultLogDirectory() : Logger::instance().directory();
     QString text = QStringLiteral(
-                       "版本：%1\n平台：%2\nCPU 逻辑线程：%3\nwhisper.cpp 推理：%4\nTagLib：%5\nFFmpeg：%6\n模型目录：%7\n日志目录：%10\n"
+                       "版本：%1\n平台：%2\nCPU 逻辑线程：%3\nwhisper.cpp 推理：%4\nTagLib：%5\nFFmpeg：%6\n模型目录：%7\n"
                        "\n设备建议：%8\n%9\n\n隐私：本软件不发起任何网络请求，识别、导出与标签写入全部在本机完成。")
                        .arg(QString::fromStdString(d.version), QString::fromStdString(d.platform))
                        .arg(d.cpuThreads)
@@ -1178,8 +1166,7 @@ void MainWindow::onDiagnostics() {
                        .arg(QString::fromStdString(d.ffmpegPath.empty() ? "未找到" : d.ffmpegPath))
                        .arg(QString::fromStdString(modelsDir()))
                        .arg(QString::fromStdString(recommendForDevice().deviceSummary),
-                            QString::fromStdString(recommendForDevice().tierHint))
-                       .arg(QString::fromStdString(logDir));
+                            QString::fromStdString(recommendForDevice().tierHint));
     QMessageBox::information(this, QStringLiteral("环境诊断"), text);
 }
 
