@@ -39,8 +39,11 @@ public final class NativeCore {
     public static native String exportFormats(String lrcText, String audioName, String outDir,
                                               String formatsCsv, double offset);
 
-    /** 写入 ID3v2 USLT + SYLT，返回 {ok, error}。 */
+    /** 写入 ID3v2 USLT + SYLT，返回 {ok, error}。（旧接口，保留兼容） */
     public static native String writeMp3Lyrics(String mp3Path, String lrcText, boolean backup);
+
+    /** v0.5.0：按 USLT / SYLT 分别控制是否写入；核心写入后会回读校验并重试（最多 3 次）。返回 {ok, error}。 */
+    public static native String writeMp3LyricsEx(String mp3Path, String lrcText, boolean backup, boolean writeUslt, boolean writeSylt);
 
     /** 读取 MP3 中已有的 USLT / SYLT。 */
     public static native String readMp3Lyrics(String mp3Path);
@@ -50,7 +53,7 @@ public final class NativeCore {
 
     // ---------------------------------------------------------------- Java 侧辅助
     public static String defaultFormatsCsv() {
-        return "lrc,srt,vtt,txt";
+        return "lrc,txt";
     }
 
     public static JSONObject parseJson(String json) {

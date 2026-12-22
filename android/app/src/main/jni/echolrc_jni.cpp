@@ -192,6 +192,21 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_lymemm_echolrc_NativeCore_writeMp3
     return stdToJstring(env, std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"error\":\"" + jsonEscape(err) + "\"}");
 }
 
+extern "C" JNIEXPORT jstring JNICALL Java_com_lymemm_echolrc_NativeCore_writeMp3LyricsEx(
+    JNIEnv *env, jclass, jstring jmp3Path, jstring jlrcText, jboolean jbackup, jboolean jwriteUslt, jboolean jwriteSylt) {
+    const std::string mp3 = jstringToStd(env, jmp3Path);
+    const std::string lrc = jstringToStd(env, jlrcText);
+    auto segments = parseLrc(lrc);
+    if (segments.empty()) {
+        return stdToJstring(env, "{\"ok\":false,\"error\":\"LRC 中没有可解析的时间轴歌词\"}");
+    }
+    LrcMetadata meta = parseLrcMetadata(lrc);
+    if (meta.title.empty()) meta.title = fs::u8path(mp3).stem().u8string();
+    std::string err;
+    bool ok = writeMp3Lyrics(mp3, segments, meta, jbackup, &err, jwriteUslt, jwriteSylt);
+    return stdToJstring(env, std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"error\":\"" + jsonEscape(err) + "\"}");
+}
+
 extern "C" JNIEXPORT jstring JNICALL Java_com_lymemm_echolrc_NativeCore_readMp3Lyrics(JNIEnv *env, jclass, jstring jmp3Path) {
     const std::string mp3 = jstringToStd(env, jmp3Path);
     std::string err;

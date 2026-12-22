@@ -81,6 +81,8 @@ bool TaskQueue::addFile(const std::string &audioPath, std::string *error) {
     item.inputPath = audioPath;
     item.formats = options_.formats;
     item.embedMp3 = options_.embedMp3;
+    item.embedUslt = options_.embedUslt;
+    item.embedSylt = options_.embedSylt;
     item.backup = options_.backup;
     item.engine = options_.engine;
     item.modelPath = options_.modelPath;
@@ -109,6 +111,8 @@ uint64_t TaskQueue::addSegments(const std::string &sourceName, const std::vector
     item.message = "已载入识别结果";
     item.formats = options_.formats;
     item.embedMp3 = options_.embedMp3;
+    item.embedUslt = options_.embedUslt;
+    item.embedSylt = options_.embedSylt;
     item.backup = options_.backup;
     item.segments = segments;
     item.duration = segments.empty() ? 0.0 : segments.back().end;
@@ -215,18 +219,21 @@ void TaskQueue::clear(bool cancelRunning) {
 }
 
 bool TaskQueue::removeTask(uint64_t id) {
+    bool removed = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         for (auto it = tasks_.begin(); it != tasks_.end(); ++it) {
             if (it->id == id) {
-                if (it->state == TaskState::Running) return false;
+                // v0.5.0：运行中的任务也允许移除；先请求取消当前识别，工作线程完成当前调用后不会再回写已删除的任务
+                if (it->state == TaskState::Running) cancelActive_ = true;
                 tasks_.erase(it);
+                removed = true;
                 break;
             }
         }
     }
-    notify();
-    return true;
+    if (removed) notify();
+    return removed;
 }
 
 bool TaskQueue::shiftTask(uint64_t id, double deltaSeconds) {
@@ -289,7 +296,9 @@ bool TaskQueue::reexportTask(uint64_t id, std::string *error) {
     ExportOptions eo;
     eo.outputDir = copy.outputDir;
     eo.formats = copy.formats;
-    eo.embedMp3 = copy.embedMp3;
+    eo.embedMp3 = copy.embedUslt || copy.embedSylt;
+    eo.embedUslt = copy.embedUslt;
+    eo.embedSylt = copy.embedSylt;
     eo.backup = copy.backup;
     eo.metadata.title = fs::u8path(copy.inputPath).stem().u8string();
     ExportResult r = exportOutputs(copy.inputPath, copy.segments, eo);
@@ -400,7 +409,9 @@ void TaskQueue::processTaskById(uint64_t taskId) {
                 t.engine = opts.engine;
                 t.modelPath = opts.modelPath;
                 t.formats = opts.formats;
-                t.embedMp3 = opts.embedMp3;
+                t.embedMp3 = opts.embedUslt || opts.embedSylt;
+                t.embedUslt = opts.embedUslt;
+                t.embedSylt = opts.embedSylt;
                 t.backup = opts.backup;
                 break;
             }
@@ -471,7 +482,9 @@ void TaskQueue::processTaskById(uint64_t taskId) {
 
         ExportOptions eo;
         eo.formats = self->formats;
-        eo.embedMp3 = self->embedMp3;
+        eo.embedMp3 = self->embedUslt || self->embedSylt;
+        eo.embedUslt = self->embedUslt;
+        eo.embedSylt = self->embedSylt;
         eo.backup = self->backup;
         eo.metadata.title = fs::u8path(self->inputPath).stem().u8string();
         ExportResult er = exportOutputs(self->inputPath, tr.segments, eo);

@@ -105,7 +105,7 @@ public class LyricsEditActivity extends AppCompatActivity {
         if (rows.isEmpty()) addRow("0:00.00", "");
         TextView note = findViewById(R.id.editEmbedNote);
         RecognizeService.TaskOptions o = RecognizeService.getOptions();
-        if (o.embedMp3) {
+        if (o.embedUslt || o.embedSylt) {
             note.setVisibility(android.view.View.VISIBLE);
             if (!task.isMp3) note.setText(getString(R.string.editor_no_mp3, task.displayName));
             else note.setText(R.string.editor_embed_note);

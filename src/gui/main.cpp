@@ -113,7 +113,8 @@ int main(int argc, char **argv) {
     if (!shot.isEmpty()) {
         window.prepareScreenshotForTest();
         // 等待事件循环完成布局与渲染
-        QTimer::singleShot(900, &app, [&]() {
+        const int shotDelay = qEnvironmentVariableIntValue("ECHOLRC_UI_SHOT_DELAY");
+        QTimer::singleShot(shotDelay > 0 ? shotDelay : 900, &app, [&]() {
             window.grab().save(shot);
             window.close();  // 触发 closeEvent：保存停靠布局与窗口几何（测试恢复用）
             app.quit();

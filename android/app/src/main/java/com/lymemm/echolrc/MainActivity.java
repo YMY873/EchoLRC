@@ -39,9 +39,9 @@ import java.util.zip.ZipInputStream;
 
 /** EchoLRC Android 主界面：SAF 选音频/导入模型、参数选择、任务队列、前台服务识别与导出。 */
 public class MainActivity extends AppCompatActivity {
-    private static final String[] LANGUAGES = {"auto", "zh", "en", "yue", "ja", "ko"};
-    private static final String[] FORMAT_LABELS = {"format_all", "format_lrc_srt", "format_lrc", "format_lrc_srt_vtt", "format_txt"};
-    private static final String[] FORMAT_VALUES = {"lrc,srt,vtt,txt", "lrc,srt", "lrc", "lrc,srt,vtt", "txt"};
+    private static final String[] LANGUAGES = {"zh", "auto", "en", "yue", "ja", "ko"};
+    private static final String[] FORMAT_LABELS = {"format_lrc_txt", "format_all", "format_lrc_srt", "format_lrc", "format_lrc_srt_vtt", "format_txt"};
+    private static final String[] FORMAT_VALUES = {"lrc,txt", "lrc,srt,vtt,txt", "lrc,srt", "lrc", "lrc,srt,vtt", "txt"};
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -50,7 +50,7 @@ public class MainActivity extends AppCompatActivity {
 
 
     private Spinner spinnerModel, spinnerLanguage, spinnerFormats;
-    private CheckBox checkEmbed;
+    private CheckBox checkEmbed, checkUslt;
     private TextView textModelHint, textTaskHeader, textEmpty;
     private ListView listTasks;
     private Button btnStart, btnPause;
@@ -88,7 +88,10 @@ public class MainActivity extends AppCompatActivity {
                 }
                 adapter.notifyDataSetChanged();
                 refreshUi();
-                if (added > 0) Toast.makeText(this, Prefs.msg(this,"已添加 ") + added + Prefs.msg(this," 个音频，点击“开始识别”"), Toast.LENGTH_SHORT).show();
+                if (added > 0) {
+                    Toast.makeText(this, Prefs.msg(this,"已添加 ") + added + Prefs.msg(this," 个音频，自动开始识别"), Toast.LENGTH_SHORT).show();
+                    startRecognition();  // v0.5.0：加入音频后自动开始识别（与桌面端一致）
+                }
             });
 
     private final ActivityResultLauncher<String[]> modelPicker =
@@ -227,6 +230,7 @@ public class MainActivity extends AppCompatActivity {
         spinnerLanguage = findViewById(R.id.spinnerLanguage);
         spinnerFormats = findViewById(R.id.spinnerFormats);
         checkEmbed = findViewById(R.id.checkEmbed);
+        checkUslt = findViewById(R.id.checkUslt);
         textModelHint = findViewById(R.id.textModelHint);
         // 识别设置折叠：点击标题行展开/收起（持久化于 SharedPreferences）
         {
@@ -502,7 +506,9 @@ public class MainActivity extends AppCompatActivity {
         o.language = String.valueOf(spinnerLanguage.getSelectedItem());
         o.threads = Math.max(1, Math.min(Runtime.getRuntime().availableProcessors(), 6));
         o.formats = FORMAT_VALUES[Math.max(0, spinnerFormats.getSelectedItemPosition())];
-        o.embedMp3 = checkEmbed.isChecked();
+        o.embedSylt = checkEmbed.isChecked();   // checkEmbed = SYLT（默认勾选）
+        o.embedUslt = checkUslt.isChecked();     // checkUslt = USLT（默认不勾选）
+        o.embedMp3 = o.embedSylt || o.embedUslt;
         o.backup = true;
         RecognizeService.setOptions(o);
     }
@@ -558,10 +564,10 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, R.string.toast_no_model, Toast.LENGTH_LONG).show();
                 break Recognise;
             }
+            RecognizeService.retryFailed(this);  // v0.5.0：点击“开始识别”时自动重试 FAILED / CANCELLED 任务
             List<TaskModel> tasks = RecognizeService.snapshot(this);
             int pending = 0;
             for (TaskModel t : tasks) if (TaskModel.STATE_PENDING.equals(t.state)) ++pending;
-            // 允许对已完成任务点击“开始识别”重试？仅重试失败任务
             if (pending == 0) {
                 Toast.makeText(this, R.string.toast_no_tasks, Toast.LENGTH_LONG).show();
                 break Recognise;
@@ -625,8 +631,8 @@ public class MainActivity extends AppCompatActivity {
                 ++count;
             }
             // 可选：MP3 内嵌歌词。写入私有目录副本并导出副本；是否覆盖原文件由用户自行操作（SAF 原件由用户决定）
-            if (o.embedMp3 && task.isMp3 && task.mp3Path != null && !task.mp3Path.isEmpty()) {
-                JSONObject emb = NativeCore.parseJson(NativeCore.writeMp3Lyrics(task.mp3Path, task.lrcText, true));
+            if ((o.embedUslt || o.embedSylt) && task.isMp3 && task.mp3Path != null && !task.mp3Path.isEmpty()) {
+                JSONObject emb = NativeCore.parseJson(NativeCore.writeMp3LyricsEx(task.mp3Path, task.lrcText, true, o.embedUslt, o.embedSylt));
                 if (emb.optBoolean("ok", false)) {
                     File mp3 = new File(task.mp3Path);
                     androidx.documentfile.provider.DocumentFile dest = dir.createFile("audio/mpeg", task.title + ".tagged.mp3");

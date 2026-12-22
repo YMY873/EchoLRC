@@ -23,7 +23,8 @@
     <string name="label_model">本地模型</string>
     <string name="label_language">识别语言</string>
     <string name="label_formats">导出格式</string>
-    <string name="embed_mp3_short">写入 MP3 歌词</string>
+    <string name="embed_uslt_short">MP3 内嵌纯文本歌词（USLT）</string>
+    <string name="embed_mp3_short">MP3 内嵌同步歌词（SYLT，默认）</string>
     <string name="model_hint_placeholder">模型保存在应用私有目录，可通过“导入模型”导入 ggml-*.bin、ONNX 或模型包 ZIP。</string>
     <string name="device_advice_placeholder">设备建议：tiny / base 轻量级适合手机，不推荐 large 系列。</string>
 
@@ -71,6 +72,7 @@
 
     <string name="dialog_export_title">导出到文件夹</string>
     <string name="export_working">正在导出到所选文件夹…</string>
+    <string name="format_lrc_txt">LRC + TXT（默认）</string>
     <string name="format_all">全部（LRC+SRT+VTT+TXT）</string>
     <string name="format_lrc">仅 LRC</string>
     <string name="format_lrc_srt">LRC + SRT</string>

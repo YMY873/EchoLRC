@@ -512,8 +512,19 @@ void MainWindow::buildUi() {
     modelCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     modelCombo_->setMinimumWidth(76);
     modelCombo_->setToolTip(ui::tr("模型来自本地模型目录；可点击右侧按钮导入任意本地模型"));
+    // v0.5.0 模型分级（依据《模型.xlsx》：whisper.cpp / faster-whisper 的 tiny·base=轻量级，small·medium=均衡主力，large=高精度；sherpa-onnx 的 SenseVoiceSmall·Paraformer-zh=中文优化）
+    tierCombo_ = new AppComboBox();
+    tierCombo_->addItem(ui::tr("全部分级"), QStringLiteral("all"));
+    tierCombo_->addItem(ui::tr("轻量级"), QStringLiteral("light"));
+    tierCombo_->addItem(ui::tr("均衡主力"), QStringLiteral("balanced"));
+    tierCombo_->addItem(ui::tr("高精度"), QStringLiteral("high"));
+    tierCombo_->addItem(ui::tr("中文优化"), QStringLiteral("chinese"));
+    tierCombo_->setToolTip(ui::tr("按模型分级筛选本地模型：轻量级 / 均衡主力 / 高精度 / 中文优化"));
+    tierCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    tierCombo_->setMinimumWidth(76);
+    connect(tierCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &MainWindow::onTierChanged);
     languageCombo_ = new AppComboBox();
-    languageCombo_->addItems({"auto", "zh", "en", "yue", "ja", "ko", "fr", "de", "es", "ru"});
+    languageCombo_->addItems({"zh", "auto", "en", "yue", "ja", "ko", "fr", "de", "es", "ru"});
     languageCombo_->styleEditable();
     languageCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     languageCombo_->setMinimumWidth(76);
@@ -532,6 +543,7 @@ void MainWindow::buildUi() {
     settingsGrid_->setVerticalSpacing(8);
     engineLabel_ = makeFieldLabel(ui::tr("推理引擎"));
     modelLabel_ = makeFieldLabel(ui::tr("本地模型"));
+    tierLabel_ = makeFieldLabel(ui::tr("模型分级"));
     languageLabel_ = makeFieldLabel(ui::tr("识别语言"));
     threadsLabel_ = makeFieldLabel(ui::tr("CPU 线程"));
     engineHint_ = new QLabel();
@@ -568,36 +580,45 @@ void MainWindow::buildUi() {
     fmtLabel->setObjectName("fieldLabel");
     fmtLabel->setMinimumWidth(60);
     fmtLrc_ = new AppCheckBox("LRC");
+    fmtLrc_->setToolTip(ui::tr("LRC：带 [mm:ss.xx] 时间标签的逐行歌词，可再次导入校对（推荐）"));
     fmtSrt_ = new AppCheckBox("SRT");
+    fmtSrt_->setToolTip(ui::tr("SRT：视频字幕格式，带序号与起止时间"));
     fmtVtt_ = new AppCheckBox("VTT");
+    fmtVtt_->setToolTip(ui::tr("VTT：网页字幕格式 WebVTT"));
     fmtTxt_ = new AppCheckBox("TXT");
+    fmtTxt_->setToolTip(ui::tr("TXT：纯文本歌词，无时间标签"));
     fmtRow->addWidget(fmtLabel);
     fmtRow->addWidget(fmtLrc_);
     fmtRow->addWidget(fmtSrt_);
     fmtRow->addWidget(fmtVtt_);
     fmtRow->addWidget(fmtTxt_);
-    embedCheck_ = new AppCheckBox(ui::tr("MP3 内嵌歌词（USLT+SYLT）"));
-    embedCheck_->setToolTip(ui::tr("把同步歌词写入 MP3 的 ID3v2 标签；写入前自动备份原文件"));
-    fmtRow->addWidget(embedCheck_);
+    // v0.5.0：USLT / SYLT 拆分为两个独立选项，默认勾选 SYLT（同步时间轴歌词）
+    embedSyltCheck_ = new AppCheckBox(ui::tr("MP3 内嵌同步歌词（SYLT）"));
+    embedSyltCheck_->setToolTip(ui::tr("把带时间轴的同步歌词写入 MP3 的 ID3v2 SYLT 标签（默认勾选）；写入后回读校验，失败自动重试最多 3 次"));
+    embedSyltCheck_->setChecked(true);
+    embedUsltCheck_ = new AppCheckBox(ui::tr("MP3 内嵌纯文本歌词（USLT）"));
+    embedUsltCheck_->setToolTip(ui::tr("把不带时间轴的纯文本歌词写入 MP3 的 ID3v2 USLT 标签；与 SYLT 可分别勾选"));
+    fmtRow->addWidget(embedSyltCheck_);
+    fmtRow->addWidget(embedUsltCheck_);
     settingsBodyLay->addWidget(fmtFlowHost);
+    auto *fmtHint = new QLabel(ui::tr("格式说明：LRC = 带时间标签歌词（可导入继续校对）；SRT = 视频字幕；VTT = 网页字幕；TXT = 纯文本歌词。"));
+    fmtHint->setObjectName("muted");
+    fmtHint->setWordWrap(true);
+    settingsBodyLay->addWidget(fmtHint);
 
     auto *advFlowHost = new QWidget();
     advFlowHost->setObjectName("thinToolbar");
     auto *advRow = new FlowLayout(advFlowHost, 14, 6);
     backupCheck_ = new AppCheckBox(ui::tr("写入前备份"));
     backupCheck_->setChecked(true);
-    denoiseCheck_ = new AppCheckBox(ui::tr("降噪"));
-    denoiseCheck_->setToolTip(ui::tr("FFmpeg afftdn 降噪，适合噪声环境录音"));
-    normalizeCheck_ = new AppCheckBox(ui::tr("响度归一化"));
-    normalizeCheck_->setToolTip(ui::tr("FFmpeg loudnorm 归一化响度"));
+    backupCheck_->setToolTip(ui::tr("修改 MP3 标签 / 重新识别前，自动把原文件备份为 *.bak"));
     gpuCheck_ = new AppCheckBox(ui::tr("GPU 加速"));
-    gpuCheck_->setToolTip(ui::tr("仅在使用支持 GPU 的 whisper.cpp 构建时生效；Android 请勿开启"));
+    gpuCheck_->setToolTip(ui::tr("默认勾选。仅 whisper.cpp 在支持 GPU 的构建下生效（其他引擎忽略该项）"));
+    gpuCheck_->setChecked(true);
     translateCheck_ = new AppCheckBox(ui::tr("翻译为英文"));
-    for (QCheckBox *c : {static_cast<QCheckBox *>(fmtLrc_), static_cast<QCheckBox *>(fmtSrt_), static_cast<QCheckBox *>(fmtVtt_), static_cast<QCheckBox *>(fmtTxt_), static_cast<QCheckBox *>(embedCheck_), static_cast<QCheckBox *>(backupCheck_), static_cast<QCheckBox *>(denoiseCheck_), static_cast<QCheckBox *>(normalizeCheck_), static_cast<QCheckBox *>(gpuCheck_), static_cast<QCheckBox *>(translateCheck_)})
+    for (QCheckBox *c : {static_cast<QCheckBox *>(fmtLrc_), static_cast<QCheckBox *>(fmtSrt_), static_cast<QCheckBox *>(fmtVtt_), static_cast<QCheckBox *>(fmtTxt_), static_cast<QCheckBox *>(embedSyltCheck_), static_cast<QCheckBox *>(embedUsltCheck_), static_cast<QCheckBox *>(backupCheck_), static_cast<QCheckBox *>(gpuCheck_), static_cast<QCheckBox *>(translateCheck_)})
         connect(c, &QCheckBox::toggled, this, &MainWindow::syncOptionsToQueue);
     advRow->addWidget(backupCheck_);
-    advRow->addWidget(denoiseCheck_);
-    advRow->addWidget(normalizeCheck_);
     advRow->addWidget(gpuCheck_);
     advRow->addWidget(translateCheck_);
     settingsBodyLay->addWidget(advFlowHost);
@@ -695,34 +716,41 @@ void MainWindow::buildUi() {
     editorBar->setContentsMargins(0, 0, 0, 4);
     auto *shiftLabel = new QLabel(ui::tr("整体偏移(秒)"));
     shiftLabel->setObjectName("fieldLabel");
+    shiftLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+    shiftLabel->setFixedHeight(28);
     offsetSpin_ = new QDoubleSpinBox();
     offsetSpin_->setRange(-3600.0, 3600.0);
     offsetSpin_->setSingleStep(0.1);
     offsetSpin_->setDecimals(2);
     offsetSpin_->setFixedWidth(84);
-    offsetSpin_->setMinimumHeight(28);
+    offsetSpin_->setFixedHeight(28);
+    offsetSpin_->setButtonSymbols(QAbstractSpinBox::UpDownArrows);
     offsetSpin_->setToolTip(ui::tr("把全部句子的时间轴同时平移；用于校正整体时间漂移"));
-    auto *shiftBtn = new QPushButton(ui::tr("应用偏移"));
-    shiftBtn->setObjectName("smallButton");
+    auto makeSmallBtn = [this](const QString &text, const QString &tip) {
+        auto *btn = new QPushButton(text);
+        btn->setObjectName("smallButton");
+        btn->setFixedHeight(28);
+        btn->setToolTip(tip);
+        return btn;
+    };
+    auto *shiftBtn = makeSmallBtn(ui::tr("应用偏移"), ui::tr("把全部句子的时间轴按上面的秒数整体平移"));
     connect(shiftBtn, &QPushButton::clicked, this, [this]() { onShift(offsetSpin_->value()); });
-    auto *mergeBtn = new QPushButton(ui::tr("合并下一句"));
-    mergeBtn->setObjectName("smallButton");
-    mergeBtn->setToolTip(ui::tr("把选中句与下一句合并（Ctrl+M）"));
-    auto *splitBtn = new QPushButton(ui::tr("拆分"));
-    splitBtn->setObjectName("smallButton");
-    splitBtn->setToolTip(ui::tr("按时间轴选中句的中点拆分为两句（Ctrl+K）"));
+    auto *mergeBtn = makeSmallBtn(ui::tr("合并下一句"), ui::tr("把选中句与下一句合并（Ctrl+M）"));
+    auto *splitBtn = makeSmallBtn(ui::tr("拆分"), ui::tr("按时间轴选中句的中点拆分为两句（Ctrl+K）"));
     connect(mergeBtn, &QPushButton::clicked, this, &MainWindow::onMerge);
     connect(splitBtn, &QPushButton::clicked, this, &MainWindow::onSplit);
-    auto *reexportBtn = new QPushButton(ui::tr("重新导出"));
-    reexportBtn->setObjectName("smallButton");
-    reexportBtn->setToolTip(ui::tr("按修改后的歌词重新写出当前任务的所有格式"));
+    auto *reexportBtn = makeSmallBtn(ui::tr("重新导出"), ui::tr("按修改后的歌词重新写出当前任务的所有格式"));
     connect(reexportBtn, &QPushButton::clicked, this, &MainWindow::onExportFile);
+    // v0.5.0：从当前 MP3 的 ID3v2 读取内嵌歌词（SYLT 优先，其次 USLT）载入校对表格
+    auto *importEmbedBtn = makeSmallBtn(ui::tr("导入 MP3 歌词"), ui::tr("读取当前 MP3 内嵌的 ID3v2 歌词（优先 SYLT 同步歌词，其次 USLT 纯文本歌词）并载入校对表格"));
+    connect(importEmbedBtn, &QPushButton::clicked, this, &MainWindow::importEmbeddedLyrics);
     editorBar->addWidget(shiftLabel);
     editorBar->addWidget(offsetSpin_);
     editorBar->addWidget(shiftBtn);
     editorBar->addWidget(mergeBtn);
     editorBar->addWidget(splitBtn);
     editorBar->addWidget(reexportBtn);
+    editorBar->addWidget(importEmbedBtn);
     editorLay->addWidget(editorTools);
 
     segmentTable_ = new QTableWidget(0, 4);
@@ -767,14 +795,12 @@ void MainWindow::relayoutSettingsForm() {
     if (!settingsGrid_ || !settingsBody_) return;
     const int w = settingsBody_->width() > 0 ? settingsBody_->width() : settingsBody_->sizeHint().width();
     const int cols = w < 470 ? 2 : 4;
-    if (cols == settingsFormCols_ && settingsGrid_->count() > 0) {
-        // 即使列数不变，首次构建时仍需要填充；已填充过则直接返回
-        return;
-    }
+    if (cols == settingsFormCols_ && settingsGrid_->count() > 0) return;
     settingsFormCols_ = cols;
-    QWidget *labels[] = {engineLabel_, modelLabel_, languageLabel_, threadsLabel_};
-    QWidget *fields[] = {engineCombo_, modelCombo_, languageCombo_, threadsSpin_};
-    for (QWidget *x : {static_cast<QWidget *>(engineLabel_), static_cast<QWidget *>(modelLabel_), static_cast<QWidget *>(languageLabel_), static_cast<QWidget *>(threadsLabel_), static_cast<QWidget *>(engineCombo_), static_cast<QWidget *>(modelCombo_), static_cast<QWidget *>(languageCombo_), static_cast<QWidget *>(threadsSpin_), static_cast<QWidget *>(engineHint_), static_cast<QWidget *>(recommendRow_)})
+    // v0.5.0：5 组字段 —— 推理引擎 / 本地模型 / 模型分级 / 识别语言 / CPU 线程
+    QWidget *labels[] = {engineLabel_, modelLabel_, tierLabel_, languageLabel_, threadsLabel_};
+    QWidget *fields[] = {engineCombo_, modelCombo_, tierCombo_, languageCombo_, threadsSpin_};
+    for (QWidget *x : {static_cast<QWidget *>(engineLabel_), static_cast<QWidget *>(modelLabel_), static_cast<QWidget *>(tierLabel_), static_cast<QWidget *>(languageLabel_), static_cast<QWidget *>(threadsLabel_), static_cast<QWidget *>(engineCombo_), static_cast<QWidget *>(modelCombo_), static_cast<QWidget *>(tierCombo_), static_cast<QWidget *>(languageCombo_), static_cast<QWidget *>(threadsSpin_), static_cast<QWidget *>(engineHint_), static_cast<QWidget *>(recommendRow_)})
         settingsGrid_->removeWidget(x);
     for (int c = 0; c < 4; ++c) {
         settingsGrid_->setColumnStretch(c, 0);
@@ -789,22 +815,24 @@ void MainWindow::relayoutSettingsForm() {
         settingsGrid_->addWidget(engineCombo_, 0, 1);
         settingsGrid_->addWidget(modelLabel_, 0, 2);
         settingsGrid_->addWidget(modelCombo_, 0, 3);
-        settingsGrid_->addWidget(languageLabel_, 1, 0);
-        settingsGrid_->addWidget(languageCombo_, 1, 1);
-        settingsGrid_->addWidget(threadsLabel_, 1, 2);
-        settingsGrid_->addWidget(threadsSpin_, 1, 3);
-        settingsGrid_->addWidget(engineHint_, 2, 0, 1, 4);
-        settingsGrid_->addWidget(recommendRow_, 3, 0, 1, 4);
+        settingsGrid_->addWidget(tierLabel_, 1, 0);
+        settingsGrid_->addWidget(tierCombo_, 1, 1);
+        settingsGrid_->addWidget(languageLabel_, 1, 2);
+        settingsGrid_->addWidget(languageCombo_, 1, 3);
+        settingsGrid_->addWidget(threadsLabel_, 2, 0);
+        settingsGrid_->addWidget(threadsSpin_, 2, 1);
+        settingsGrid_->addWidget(engineHint_, 3, 0, 1, 4);
+        settingsGrid_->addWidget(recommendRow_, 4, 0, 1, 4);
         threadsSpin_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     } else {
         settingsGrid_->setColumnMinimumWidth(0, 64);
         settingsGrid_->setColumnStretch(1, 1);
-        for (int r = 0; r < 4; ++r) {
+        for (int r = 0; r < 5; ++r) {
             settingsGrid_->addWidget(labels[r], r, 0);
             settingsGrid_->addWidget(fields[r], r, 1);
         }
-        settingsGrid_->addWidget(engineHint_, 4, 0, 1, 2);
-        settingsGrid_->addWidget(recommendRow_, 5, 0, 1, 2);
+        settingsGrid_->addWidget(engineHint_, 5, 0, 1, 2);
+        settingsGrid_->addWidget(recommendRow_, 6, 0, 1, 2);
         threadsSpin_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     }
     settingsGrid_->invalidate();
@@ -896,7 +924,8 @@ void MainWindow::addAudioPaths(const QStringList &files) {
         else statusBar()->showMessage(QString::fromStdString(err), 5000);
     }
     if (added > 0) statusBar()->showMessage(ui::tr("已添加 %1 个音频文件").arg(added), 4000);
-    QMetaObject::invokeMethod(this, [this]() { applySnapshot(queue_.snapshot()); }, Qt::QueuedConnection);
+    applySnapshot(queue_.snapshot());
+    if (added > 0) autoStartAfterAdd();
 }
 
 void MainWindow::addFolderPath(const QString &dir) {
@@ -908,6 +937,7 @@ void MainWindow::addFolderPath(const QString &dir) {
     }
     statusBar()->showMessage(ui::tr("已从文件夹添加 %1 个音频文件").arg(files.size()), 4000);
     applySnapshot(queue_.snapshot());
+    autoStartAfterAdd();
 }
 
 bool MainWindow::panelVisible(int index) const {
@@ -1029,10 +1059,9 @@ void MainWindow::applyConfigToUi() {
     fmtSrt_->setChecked(std::find(cfg.formats.begin(), cfg.formats.end(), "srt") != cfg.formats.end());
     fmtVtt_->setChecked(std::find(cfg.formats.begin(), cfg.formats.end(), "vtt") != cfg.formats.end());
     fmtTxt_->setChecked(std::find(cfg.formats.begin(), cfg.formats.end(), "txt") != cfg.formats.end());
-    embedCheck_->setChecked(cfg.embedMp3);
+    embedSyltCheck_->setChecked(cfg.embedSylt);
+    embedUsltCheck_->setChecked(cfg.embedUslt);
     backupCheck_->setChecked(cfg.backup);
-    denoiseCheck_->setChecked(cfg.denoise);
-    normalizeCheck_->setChecked(cfg.normalizeLoudness);
     gpuCheck_->setChecked(cfg.useGpu);
     translateCheck_->setChecked(cfg.translate);
     refreshModels();
@@ -1064,115 +1093,104 @@ std::string MainWindow::modelsDir() const {
     return configDir;
 }
 
-void MainWindow::refreshModels() {
-    const std::string dir = modelsDir();
-    const std::string previous = modelCombo_->currentData().toString().toStdString();
-    modelCombo_->blockSignals(true);
-    modelCombo_->clear();
-    auto models = scanModelLibraries(defaultBundledModelsDir());
-    for (const auto &m : models) {
-        const QString label = QString::fromStdString(m.fileName + "  ·  " + m.family + "  ·  " + (ui::english() ? tierLabelEn(m.tier) : tierLabel(m.tier)) + "  ·  " +
-                                                       QString::number(m.bytes / 1024.0 / 1024.0, 'f', 0).toStdString() + " MB");
-        modelCombo_->addItem(label, QString::fromStdString(m.path));
-        if (static_cast<int>(m.path.size()) > 0)
-            modelCombo_->setItemData(modelCombo_->count() - 1, QString::fromStdString(m.note), Qt::ToolTipRole);
-    }
-    if (models.empty()) {
-        modelCombo_->addItem(ui::tr("（模型库为空，请点击“导入模型…”选择本地 ggml 模型或 Release 模型包 ZIP）"), QString());
-    }
-    int idx = modelCombo_->findData(QString::fromStdString(previous));
-    if (idx < 0 && modelCombo_->count() > 0) idx = 0;
-    modelCombo_->setCurrentIndex(idx);
-    modelCombo_->blockSignals(false);
-}
+void MainWindow::refreshModels() { rebuildModelCombo(true); }
 
 std::string MainWindow::defaultModelPath() const { return modelCombo_->currentData().toString().toStdString(); }
 
 Engine MainWindow::selectedEngine() const { return parseEngine(engineCombo_->currentData().toString().toStdString()); }
 
-// 根据当前引擎自动匹配合适的本地模型；没有则返回空串
-QString MainWindow::defaultModelForEngine(Engine eng) const {
-    std::error_code ec;
-    if (eng == Engine::WhisperCpp) {
-        for (int i = 0; i < modelCombo_->count(); ++i) {
-            const std::string p = modelCombo_->itemData(i).toString().toStdString();
-            std::string l = p;
-            std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (l.find("ggml-") != std::string::npos && l.find("tiny") != std::string::npos && l.size() > 4 && l.substr(l.size() - 4) == ".bin")
-                return QString::fromStdString(p);
+// 仅保留与当前推理引擎兼容且符合「模型分级」筛选的模型。
+// v0.5.0：不再把 ggml-tiny（whisper.cpp 模型）错误地保留在 sherpa-onnx / faster-whisper 引擎下导致运行时报错。
+void MainWindow::rebuildModelCombo(bool keepSelection) {
+    const std::string prev = keepSelection ? defaultModelPath() : std::string();
+    const std::string eng = engineId(selectedEngine());
+    const QString tierFilter = tierCombo_ ? tierCombo_->currentData().toString() : QStringLiteral("all");
+    modelCombo_->blockSignals(true);
+    modelCombo_->clear();
+    const auto models = scanModelLibraries(defaultBundledModelsDir());
+    int chosen = -1, first = -1;
+    for (const auto &m : models) {
+        if (m.family != eng) continue;                    // 按引擎过滤：whisper.cpp / sherpa-onnx / faster-whisper
+        if (tierFilter != QLatin1String("all") && tierFilter != QString::fromStdString(m.tier)) continue;  // 按分级过滤
+        const QString path = QString::fromStdString(m.path);
+        const QString label = QString::fromStdString(m.fileName + "  ·  " + (ui::english() ? tierLabelEn(m.tier) : tierLabel(m.tier)) + "  ·  " +
+                                                       QString::number(m.bytes / 1024.0 / 1024.0, 'f', 0).toStdString() + " MB");
+        modelCombo_->addItem(label, path);
+        const int row = modelCombo_->count() - 1;
+        modelCombo_->setItemData(row, QString::fromStdString(m.note), Qt::ToolTipRole);
+        if (first < 0) first = row;
+        if (!prev.empty() && m.path == prev) chosen = row;
+        const std::string low = [&] { std::string x = m.fileName; std::transform(x.begin(), x.end(), x.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); }); return x; }();
+        if (chosen < 0) {
+            if (eng == "whisper.cpp" && low.find("tiny") != std::string::npos) chosen = row;
+            else if (eng == "sherpa-onnx" && (low.find("sense") != std::string::npos || low.find("paraformer") != std::string::npos)) chosen = row;
+            else if (eng == "faster-whisper" && low.find("base") != std::string::npos) chosen = row;
         }
-        for (int i = 0; i < modelCombo_->count(); ++i) {
-            const std::string p = modelCombo_->itemData(i).toString().toStdString();
-            std::string l = p;
-            std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (l.find("ggml-") != std::string::npos && l.size() > 4 && l.substr(l.size() - 4) == ".bin") return QString::fromStdString(p);
-        }
-        return {};
     }
-    const QString family = eng == Engine::SherpaOnnx ? QStringLiteral("sherpa-onnx") : QStringLiteral("faster-whisper");
-    QString best;
+    if (modelCombo_->count() == 0) {
+        QString msg;
+        if (eng == "sherpa-onnx")
+            msg = ui::tr("（没有适用于 sherpa-onnx 的模型：请导入 SenseVoiceSmall / Paraformer-zh，需含 model.onnx 或 model.int8.onnx + tokens.txt）");
+        else if (eng == "faster-whisper")
+            msg = ui::tr("（没有适用于 faster-whisper 的模型：请导入含 model.bin 的 CTranslate2 模型目录）");
+        else
+            msg = ui::tr("（没有适用于 whisper.cpp 的模型：请点击“导入模型…”选择 ggml-*.bin 或模型包 ZIP）");
+        modelCombo_->addItem(msg, QString());
+    } else {
+        modelCombo_->setCurrentIndex(chosen >= 0 ? chosen : first);
+    }
+    modelCombo_->blockSignals(false);
+}
+
+bool MainWindow::selectedModelCompatible() const {
+    const std::string p = defaultModelPath();
+    if (p.empty()) return false;
+    return classifyModel(p).family == engineId(selectedEngine());
+}
+
+// 根据当前引擎与分级列表选择默认模型：whisper → tiny 优先；sherpa → SenseVoice/Paraformer；faster-whisper → base 优先
+QString MainWindow::defaultModelForEngine(Engine eng) const {
+    QString first;
     for (int i = 0; i < modelCombo_->count(); ++i) {
         const std::string p = modelCombo_->itemData(i).toString().toStdString();
         if (p.empty()) continue;
-        std::string l = p;
-        std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        const fs::path fp = fs::u8path(p);
-        if (!fs::is_directory(fp, ec)) continue;
-        if (eng == Engine::SherpaOnnx) {
-            if (!fs::exists(fp / "tokens.txt", ec) && !fs::exists(fp / "base-encoder.onnx", ec) && !fs::exists(fp / "base-encoder.int8.onnx", ec)) continue;
-            if (best.isEmpty() || l.find("sense") != std::string::npos) best = QString::fromStdString(p);
-        } else if (fs::exists(fp / "model.bin", ec)) {
-            if (best.isEmpty() || l.find("base") != std::string::npos) best = QString::fromStdString(p);
-        }
+        if (first.isEmpty()) first = QString::fromStdString(p);
+        std::string low = p;
+        std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (eng == Engine::WhisperCpp && low.find("tiny") != std::string::npos) return QString::fromStdString(p);
+        if (eng == Engine::SherpaOnnx && (low.find("sense") != std::string::npos || low.find("paraformer") != std::string::npos)) return QString::fromStdString(p);
+        if (eng == Engine::FasterWhisper && low.find("base") != std::string::npos) return QString::fromStdString(p);
     }
-    return best;
+    return first;
+}
+
+void MainWindow::onTierChanged() {
+    rebuildModelCombo(true);
+    // 若当前引擎没有符合所选分级的模型，给出提示
+    onEngineChanged();
 }
 
 void MainWindow::onEngineChanged() {
+    rebuildModelCombo(false);  // 切换引擎：模型下拉框仅保留该引擎兼容模型，并自动选择默认模型
     Engine eng = selectedEngine();
     QString hint;
-    // 切换到与当前模型不匹配的引擎时，自动选择该引擎可用的内置/已导入模型
-    {
-        const std::string cur = defaultModelPath();
-        bool compatible = false;
-        std::error_code ec;
-        const fs::path cp = fs::u8path(cur);
-        if (!cur.empty()) {
-            if (eng == Engine::WhisperCpp) {
-                std::string l = cur;
-                std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                compatible = fs::is_regular_file(cp, ec) && l.find("ggml-") != std::string::npos;
-            } else if (eng == Engine::SherpaOnnx) {
-                compatible = fs::is_directory(cp, ec) && (fs::is_regular_file(cp / "tokens.txt", ec) ||
-                             fs::is_regular_file(cp / "base-encoder.onnx", ec) || fs::is_regular_file(cp / "base-encoder.int8.onnx", ec));
-            } else {
-                compatible = fs::is_directory(cp, ec) && fs::is_regular_file(cp / "model.bin", ec);
-            }
-        }
-        if (!compatible) {
-            const QString autoPath = defaultModelForEngine(eng);
-            const int idx = autoPath.isEmpty() ? -1 : modelCombo_->findData(autoPath);
-            if (idx >= 0) {
-                modelCombo_->blockSignals(true);
-                modelCombo_->setCurrentIndex(idx);
-                modelCombo_->blockSignals(false);
-            }
-        }
-    }
-    modelCombo_->setEnabled(true);
     for (const auto &e : listEngines()) {
         if (e.id == engineId(eng)) {
             hint = ui::english() ? engineDescriptionEn(e.id) : QString::fromStdString(e.description);
             if (!e.available && !e.unavailableReason.empty()) hint += "\n⚠ " + (ui::english() ? unavailableReasonEn(e.id) : QString::fromStdString(e.unavailableReason));
         }
     }
+    if (defaultModelPath().empty()) {
+        if (eng == Engine::SherpaOnnx)
+            hint += ui::tr("\n⚠ 未找到 sherpa-onnx 模型：请用「文件 → 导入解压后的模型文件夹…」导入 SenseVoiceSmall / Paraformer-zh（需包含 model.onnx 或 model.int8.onnx 与 tokens.txt）。");
+        else if (eng == Engine::FasterWhisper)
+            hint += ui::tr("\n⚠ 未找到 faster-whisper 模型：请导入包含 model.bin 的 CTranslate2 模型目录。");
+        else
+            hint += ui::tr("\n⚠ 尚未有可用的 whisper.cpp 模型：请点击“导入模型…”选择本地 ggml-*.bin 模型。");
+    }
     engineHint_->setText(hint);
     auto rec = recommendForDevice();
     recommendLabel_->setText(ui::english() ? recommendationEn() : QString::fromStdString(rec.tierHint));
-    // 若模型名不在所选引擎的推荐范围，仅给出提示，不强制切换
-    if (defaultModelPath().empty()) {
-        recommendLabel_->setText(recommendLabel_->text() + ui::tr("  （当前引擎没有可用模型：请点击“导入模型…”导入本地模型或 Release 模型包 ZIP）"));
-    }
     syncOptionsToQueue();
 }
 
@@ -1183,10 +1201,13 @@ void MainWindow::syncOptionsToQueue() {
     o.language = languageCombo_->currentText().trimmed().toStdString();
     if (o.language.empty()) o.language = "auto";
     o.threads = threadsSpin_->value();
-    o.embedMp3 = embedCheck_->isChecked();
+    o.embedSylt = embedSyltCheck_->isChecked();
+    o.embedUslt = embedUsltCheck_->isChecked();
+    o.embedMp3 = o.embedSylt || o.embedUslt;
     o.backup = backupCheck_->isChecked();
-    o.denoise = denoiseCheck_->isChecked();
-    o.normalizeLoudness = normalizeCheck_->isChecked();
+    // v0.5.0：降噪 / 响度归一化已从桌面界面移除，对转文字无益，固定关闭
+    o.denoise = false;
+    o.normalizeLoudness = false;
     o.useGpu = gpuCheck_->isChecked();
     o.translate = translateCheck_->isChecked();
     o.formats.clear();
@@ -1206,10 +1227,12 @@ void MainWindow::saveCurrentConfig() {
     cfg.engine = engineCombo_ ? engineCombo_->currentData().toString().toStdString() : cfg.engine;
     cfg.language = languageCombo_ ? languageCombo_->currentText().trimmed().toStdString() : cfg.language;
     cfg.threads = threadsSpin_ ? threadsSpin_->value() : cfg.threads;
-    cfg.embedMp3 = embedCheck_ && embedCheck_->isChecked();
+    cfg.embedSylt = embedSyltCheck_ && embedSyltCheck_->isChecked();
+    cfg.embedUslt = embedUsltCheck_ && embedUsltCheck_->isChecked();
+    cfg.embedMp3 = cfg.embedSylt || cfg.embedUslt;
     cfg.backup = backupCheck_ && backupCheck_->isChecked();
-    cfg.denoise = denoiseCheck_ && denoiseCheck_->isChecked();
-    cfg.normalizeLoudness = normalizeCheck_ && normalizeCheck_->isChecked();
+    cfg.denoise = false;
+    cfg.normalizeLoudness = false;
     cfg.useGpu = gpuCheck_ && gpuCheck_->isChecked();
     cfg.translate = translateCheck_ && translateCheck_->isChecked();
     cfg.formats.clear();
@@ -1309,15 +1332,15 @@ void MainWindow::rebuildUiForLanguage() {
     dockProject_ = dockQueue_ = dockSettings_ = dockTransport_ = dockTimeline_ = dockEditor_ = nullptr;
     projectPanel_ = nullptr;  // widget 随 dock 一并销毁
     settingsBody_ = nullptr; queueContent_ = nullptr; editorBody_ = nullptr;
-    settingsGrid_ = nullptr; engineLabel_ = modelLabel_ = languageLabel_ = threadsLabel_ = recommendRow_ = nullptr;
+    settingsGrid_ = nullptr; engineLabel_ = modelLabel_ = tierLabel_ = languageLabel_ = threadsLabel_ = recommendRow_ = nullptr;
     settingsFormCols_ = 0; dockSizesPending_ = true;
     panelActionProject_ = panelActionQueue_ = panelActionSettings_ = panelActionTransport_ = panelActionTimeline_ = panelActionEditor_ = nullptr;
     panelActionResetLayout_ = nullptr;
     taskList_ = nullptr; queueSummary_ = nullptr; nowPlayingLabel_ = nullptr; playButton_ = nullptr;
     startButton_ = nullptr; pauseButton_ = nullptr; currentProgress_ = nullptr; positionSlider_ = nullptr;
-    engineCombo_ = nullptr; modelCombo_ = nullptr; languageCombo_ = nullptr; threadsSpin_ = nullptr;
+    engineCombo_ = nullptr; modelCombo_ = nullptr; tierCombo_ = nullptr; languageCombo_ = nullptr; threadsSpin_ = nullptr;
     offsetSpin_ = nullptr; fmtLrc_ = nullptr; fmtSrt_ = nullptr; fmtVtt_ = nullptr; fmtTxt_ = nullptr;
-    embedCheck_ = nullptr; backupCheck_ = nullptr; denoiseCheck_ = nullptr; normalizeCheck_ = nullptr;
+    embedSyltCheck_ = nullptr; embedUsltCheck_ = nullptr; backupCheck_ = nullptr;
     gpuCheck_ = nullptr; translateCheck_ = nullptr;
     timeline_ = nullptr; segmentTable_ = nullptr; editorTitle_ = nullptr; editorMeta_ = nullptr;
     detailLabel_ = nullptr; engineHint_ = nullptr; recommendLabel_ = nullptr; queueSummary_ = nullptr;
@@ -1335,8 +1358,8 @@ void MainWindow::rebuildUiForLanguage() {
         fmtSrt_->setChecked(std::find(cfg.formats.begin(), cfg.formats.end(), "srt") != cfg.formats.end());
         fmtVtt_->setChecked(std::find(cfg.formats.begin(), cfg.formats.end(), "vtt") != cfg.formats.end());
         fmtTxt_->setChecked(std::find(cfg.formats.begin(), cfg.formats.end(), "txt") != cfg.formats.end());
-        embedCheck_->setChecked(cfg.embedMp3); backupCheck_->setChecked(cfg.backup);
-        denoiseCheck_->setChecked(cfg.denoise); normalizeCheck_->setChecked(cfg.normalizeLoudness);
+        embedSyltCheck_->setChecked(cfg.embedSylt); embedUsltCheck_->setChecked(cfg.embedUslt);
+        backupCheck_->setChecked(cfg.backup);
         gpuCheck_->setChecked(cfg.useGpu); translateCheck_->setChecked(cfg.translate);
         refreshModels();
         if (!oldModel.empty()) { const int mi = modelCombo_->findData(QString::fromStdString(oldModel)); if (mi >= 0) modelCombo_->setCurrentIndex(mi); }
@@ -1359,39 +1382,37 @@ void MainWindow::onAddFiles() {
     const QStringList files = QFileDialog::getOpenFileNames(this, ui::tr("选择音频文件"), QDir::homePath(),
                                                              ui::tr("音频文件 (*.mp3 *.wav *.flac *.m4a)"));
     if (files.isEmpty()) return;
-    int added = 0;
-    for (const QString &f : files) {
-        std::string err;
-        if (queue_.addFile(QFile::encodeName(f).toStdString(), &err)) ++added;
-        else statusBar()->showMessage(QString::fromStdString(err), 5000);
-    }
-    if (added > 0) statusBar()->showMessage(ui::tr("已添加 %1 个音频文件").arg(added), 4000);
-    QMetaObject::invokeMethod(this, [this]() { applySnapshot(queue_.snapshot()); }, Qt::QueuedConnection);
+    addAudioPaths(files);
 }
 
 void MainWindow::onAddFolder() {
     const QString dir = QFileDialog::getExistingDirectory(this, ui::tr("选择音频文件夹"), QDir::homePath());
     if (dir.isEmpty()) return;
-    auto files = queue_.addFolder(QFile::encodeName(dir).toStdString(), true);
-    if (files.empty()) {
-        statusBar()->showMessage(ui::tr("该文件夹内没有支持的音频文件（MP3/WAV/FLAC/M4A）"), 5000);
-        return;
-    }
-    statusBar()->showMessage(ui::tr("已从文件夹添加 %1 个音频文件").arg(files.size()), 4000);
-    applySnapshot(queue_.snapshot());
+    addFolderPath(dir);
 }
 
 void MainWindow::onStart() {
     syncOptionsToQueue();
-    if (!modelCombo_->currentData().isValid() || defaultModelPath().empty()) {
-        QMessageBox::information(this, ui::tr("需要本地模型"),
-                                 ui::english() ? QStringLiteral("No model is available.\nClick “Import model…” to choose a local whisper.cpp ggml-*.bin model"
-                                                        " (the program never downloads anything).")
-                                               : QStringLiteral("还没有可用模型。\n请点击“导入模型…”选择本地 whisper.cpp ggml-*.bin 模型（程序不会联网下载）。"));
+    if (defaultModelPath().empty() || !selectedModelCompatible()) {
+        const Engine eng = selectedEngine();
+        QString detail;
+        if (eng == Engine::SherpaOnnx)
+            detail = ui::tr("当前引擎 sherpa-onnx 没有可用模型。\n请通过「文件 → 导入解压后的模型文件夹…」导入 SenseVoiceSmall / Paraformer-zh（需含 model.onnx 或 model.int8.onnx + tokens.txt）；whisper.cpp 的 ggml 模型不能用于该引擎。");
+        else if (eng == Engine::FasterWhisper)
+            detail = ui::tr("当前引擎 faster-whisper 没有可用模型。\n请导入含 model.bin 的 CTranslate2 模型目录；whisper.cpp 的 ggml 模型不能用于该引擎。");
+        else
+            detail = ui::tr("还没有可用模型。\n请点击“导入模型…”选择本地 whisper.cpp ggml-*.bin 模型（程序不会联网下载）。");
+        QMessageBox::information(this, ui::tr("需要与引擎匹配的本地模型"), detail);
         return;
     }
-    if (queue_.snapshot().pending == 0 && queue_.snapshot().active == 0) {
-        statusBar()->showMessage(ui::tr("队列中没有待处理任务，请先添加音频"), 4000);
+    // v0.5.0：失败/取消的任务在点击“开始识别”时自动重新排队（此前失败后按钮被禁用，无法重试）
+    for (const auto &t : queue_.snapshot().tasks) {
+        if (t.state == TaskState::Failed || t.state == TaskState::Cancelled) queue_.retryTask(t.id);
+    }
+    const auto snap2 = queue_.snapshot();
+    if (snap2.pending == 0 && snap2.active == 0) {
+        statusBar()->showMessage(ui::tr("队列中没有待处理或失败的任务，请先添加音频"), 4000);
+        applySnapshot(snap2);
         return;
     }
     queue_.setOptions([&]() {
@@ -1401,6 +1422,26 @@ void MainWindow::onStart() {
     }());
     queue_.resume();
     queue_.start();
+    applySnapshot(queue_.snapshot());
+}
+
+void MainWindow::autoStartAfterAdd() {
+    // v0.5.0：导入/拖入/项目树加入音频后自动开始识别（不再需要手动点“开始识别”）
+    syncOptionsToQueue();
+    const auto snap = queue_.snapshot();
+    if (snap.pending == 0) return;
+    if (defaultModelPath().empty() || !selectedModelCompatible()) {
+        statusBar()->showMessage(ui::tr("已加入队列。当前没有与所选引擎匹配的模型，请先导入模型，再点击“开始识别”"), 6000);
+        return;
+    }
+    queue_.setOptions([&]() {
+        QueueOptions o = queue_.options();
+        o.force = true;
+        return o;
+    }());
+    queue_.resume();
+    queue_.start();
+    statusBar()->showMessage(ui::tr("已加入队列并自动开始识别…"), 3000);
 }
 
 void MainWindow::onPauseResume() {
@@ -1594,12 +1635,14 @@ void MainWindow::refreshTaskList(const QueueSnapshot &snap) {
     }
     taskList_->blockSignals(false);
     queueSummary_->setText(ui::tr("%1 个任务 · 完成 %2 · 失败 %3").arg(snap.total).arg(snap.completed).arg(snap.failed));
-    startButton_->setEnabled(snap.pending > 0 || snap.active > 0);
+    startButton_->setEnabled(snap.pending > 0 || snap.active > 0 || snap.failed > 0);
+    startButton_->setText(snap.failed > 0 ? ui::tr("▶ 开始识别 / 重试失败") : ui::tr("▶ 开始识别"));
     pauseButton_->setText(snap.paused ? ui::tr("继续") : ui::tr("暂停"));
     pauseButton_->setEnabled(snap.running || snap.paused || snap.active > 0);
 }
 
 void MainWindow::applySnapshot(const QueueSnapshot &snap) {
+    const QueueSnapshot prev = lastSnapshot_;
     lastSnapshot_ = snap;
     refreshTaskList(snap);
     if (snap.active > 0) {
@@ -1616,19 +1659,21 @@ void MainWindow::applySnapshot(const QueueSnapshot &snap) {
     } else if (snap.total > 0 && snap.pending == 0) {
         currentProgress_->setValue(100);
     }
-    // 如果编辑器当前任务有更新，刷新其内容
+    // v0.5.0 性能优化：仅当当前任务状态/句数/时长/错误信息发生实质变化时才重建编辑器。
+    // 此前每个进度 tick 都会调用 loadTaskIntoEditor → 重建整张歌词表格（数百上千行），导致明显卡顿。
     if (currentTaskId_ != 0) {
-        for (const auto &t : snap.tasks) {
-            if (t.id == currentTaskId_) {
-                loadTaskIntoEditor(currentTaskId_);
-                break;
-            }
+        auto findTask = [](const QueueSnapshot &s, uint64_t id) -> const TaskItem * {
+            for (const auto &t : s.tasks) if (t.id == id) return &t;
+            return nullptr;
+        };
+        const TaskItem *now = findTask(snap, currentTaskId_);
+        const TaskItem *before = findTask(prev, currentTaskId_);
+        if (now) {
+            bool reload = (before == nullptr) || before->state != now->state ||
+                          before->segments.size() != now->segments.size() ||
+                          std::fabs(before->duration - now->duration) > 1e-9 || before->error != now->error;
+            if (reload) loadTaskIntoEditor(currentTaskId_);
         }
-    }
-    if (snap.total > 0 && snap.pending == 0 && snap.active == 0) {
-        startButton_->setText(ui::tr("▶ 开始识别"));
-    } else if (snap.active > 0 || snap.pending > 0) {
-        startButton_->setText(ui::tr("▶ 开始识别"));
     }
 }
 
@@ -1705,23 +1750,29 @@ void MainWindow::refreshEditor() {
 }
 
 void MainWindow::refreshEditorTable(const std::vector<Segment> &segments) {
+    const bool wasLoading = loadingEditor_;
     loadingEditor_ = true;
-    segmentTable_->setRowCount(static_cast<int>(segments.size()));
-    for (int i = 0; i < static_cast<int>(segments.size()); ++i) {
-        const auto &s = segments[static_cast<std::size_t>(i)];
-        auto *startItem = new QTableWidgetItem(formatTime(s.start));
-        auto *endItem = new QTableWidgetItem(formatTime(s.end));
-        auto *durItem = new QTableWidgetItem(formatTime(std::max(0.0, s.end - s.start)));
-        durItem->setFlags(durItem->flags() & ~Qt::ItemIsEditable);
-        auto *textItem = new QTableWidgetItem(QString::fromStdString(s.text));
-        startItem->setData(Qt::UserRole, s.start);
-        endItem->setData(Qt::UserRole, s.end);
-        segmentTable_->setItem(i, 0, startItem);
-        segmentTable_->setItem(i, 1, endItem);
-        segmentTable_->setItem(i, 2, durItem);
-        segmentTable_->setItem(i, 3, textItem);
+    {
+        const QSignalBlocker blocker(segmentTable_);
+        segmentTable_->setUpdatesEnabled(false);
+        segmentTable_->setRowCount(static_cast<int>(segments.size()));
+        for (int i = 0; i < static_cast<int>(segments.size()); ++i) {
+            const auto &s = segments[static_cast<std::size_t>(i)];
+            auto *startItem = new QTableWidgetItem(formatTime(s.start));
+            auto *endItem = new QTableWidgetItem(formatTime(s.end));
+            auto *durItem = new QTableWidgetItem(formatTime(std::max(0.0, s.end - s.start)));
+            durItem->setFlags(durItem->flags() & ~Qt::ItemIsEditable);
+            auto *textItem = new QTableWidgetItem(QString::fromStdString(s.text));
+            startItem->setData(Qt::UserRole, s.start);
+            endItem->setData(Qt::UserRole, s.end);
+            segmentTable_->setItem(i, 0, startItem);
+            segmentTable_->setItem(i, 1, endItem);
+            segmentTable_->setItem(i, 2, durItem);
+            segmentTable_->setItem(i, 3, textItem);
+        }
+        segmentTable_->setUpdatesEnabled(true);
     }
-    loadingEditor_ = false;
+    loadingEditor_ = wasLoading;
 }
 
 void MainWindow::onSegmentCellChanged(int row, int column) {
@@ -1756,22 +1807,37 @@ void MainWindow::onSegmentCellChanged(int row, int column) {
                 segs[row].end = value;
             }
         }
-    } else if (column == 3) {
-        // segmentsFromTable 已经读取最新文本
     }
-    normalizeSegments(segs, [&]() {
-        for (const auto &t : lastSnapshot_.tasks)
-            if (t.id == currentTaskId_) return t.duration;
-        return 0.0;
-    }());
+    double taskDuration = 0.0;
+    for (const auto &t : lastSnapshot_.tasks) if (t.id == currentTaskId_) { taskDuration = t.duration; break; }
+    normalizeSegments(segs, taskDuration);
     queue_.setTaskSegments(currentTaskId_, segs);
-    for (const auto &t : lastSnapshot_.tasks) {
-        if (t.id == currentTaskId_) {
-            timeline_->setSegments(segs);
+    for (auto &t : lastSnapshot_.tasks) if (t.id == currentTaskId_) { t.segments = segs; break; }
+    timeline_->setSegments(segs);
+    // 只更新发生变化的单元格（避免重建整表导致卡顿）；并阻止 setText 再次触发 cellChanged
+    const bool wasLoading = loadingEditor_;
+    loadingEditor_ = true;
+    {
+        const QSignalBlocker blocker(segmentTable_);
+        if (segmentTable_->rowCount() != static_cast<int>(segs.size())) {
             refreshEditorTable(segs);
-            break;
+        } else {
+            for (int i = 0; i < static_cast<int>(segs.size()); ++i) {
+                const auto &sg = segs[static_cast<std::size_t>(i)];
+                const QString st = formatTime(sg.start), et = formatTime(sg.end), dt = formatTime(std::max(0.0, sg.end - sg.start));
+                QTableWidgetItem *items[4] = {segmentTable_->item(i, 0), segmentTable_->item(i, 1), segmentTable_->item(i, 2), segmentTable_->item(i, 3)};
+                if (!items[0] || !items[1] || !items[2] || !items[3]) continue;
+                if (items[0]->text() != st) items[0]->setText(st);
+                if (items[1]->text() != et) items[1]->setText(et);
+                if (items[2]->text() != dt) items[2]->setText(dt);
+                const QString txt = QString::fromStdString(sg.text);
+                if (items[3]->text() != txt) items[3]->setText(txt);
+                items[0]->setData(Qt::UserRole, sg.start);
+                items[1]->setData(Qt::UserRole, sg.end);
+            }
         }
     }
+    loadingEditor_ = wasLoading;
 }
 
 std::vector<Segment> MainWindow::segmentsFromTable() const {
@@ -1797,14 +1863,9 @@ std::vector<Segment> MainWindow::segmentsFromTable() const {
 }
 
 void MainWindow::onSegmentSelectionChanged() {
+    if (loadingEditor_) return;
     const int row = segmentTable_->currentRow();
     timeline_->setSelected(row);
-    if (row >= 0 && !loadingEditor_) {
-        const auto segs = segmentsFromTable();
-        if (row < static_cast<int>(segs.size()) && player_->duration() > 0) {
-            // 仅定位，不自动改变播放状态
-        }
-    }
 }
 
 void MainWindow::onTimelineClicked(int index) {
@@ -1917,6 +1978,63 @@ void MainWindow::onLoadLrc() {
     statusBar()->showMessage(ui::tr("已载入 LRC：%1 句，可继续校对并重新导出").arg(segs.size()), 4000);
 }
 
+void MainWindow::importEmbeddedLyrics() {
+    if (currentTaskId_ == 0) {
+        statusBar()->showMessage(ui::tr("请先选择一个任务，再导入该 MP3 的内嵌歌词"), 4000);
+        return;
+    }
+    TaskItem item;
+    for (const auto &t : lastSnapshot_.tasks) if (t.id == currentTaskId_) { item = t; break; }
+    const QString path = QString::fromStdString(item.inputPath);
+    if (!path.toLower().endsWith(QStringLiteral(".mp3"))) {
+        QMessageBox::information(this, ui::tr("导入 MP3 内嵌歌词"), ui::tr("当前任务不是 MP3 文件；仅 MP3 支持 ID3v2 USLT / SYLT 内嵌歌词。"));
+        return;
+    }
+    std::string err;
+    EmbeddedLyrics lyr = readMp3Lyrics(item.inputPath, &err);
+    if (!lyr.hasUslt && !lyr.hasSylt) {
+        QMessageBox::information(this, ui::tr("导入 MP3 内嵌歌词"),
+                                 ui::tr("该 MP3 中没有可读取的内嵌歌词（USLT / SYLT）。") + (err.empty() ? QString() : QStringLiteral("\n") + QString::fromStdString(err)));
+        return;
+    }
+    std::vector<Segment> segs;
+    QString source;
+    if (lyr.hasSylt && !lyr.syltSegments.empty()) {
+        segs = lyr.syltSegments;                 // 带绝对毫秒时间轴
+        normalizeSegments(segs, item.duration);  // 补全每句 end 并规范顺序（readMp3Lyrics 保留原始 start）
+        source = QStringLiteral("SYLT");
+    } else if (lyr.hasUslt && !trim(lyr.usltText).empty()) {
+        segs = parseLrc(lyr.usltText);
+        if (segs.empty()) {
+            // 某些软件写入的 USLT 是不带时间标签的纯文本：按行平均分配到音频时长
+            std::vector<std::string> lines;
+            for (const auto &line : [&] { std::vector<std::string> out; std::string cur; for (char c : lyr.usltText) { if (c == '\n') { out.push_back(cur); cur.clear(); } else if (c != '\r') cur.push_back(c); } out.push_back(cur); return out; }()) {
+                std::string t = trim(line);
+                if (!t.empty()) lines.push_back(t);
+            }
+            if (!lines.empty()) {
+                const double total = item.duration > 0 ? item.duration : std::max(3.0, static_cast<double>(lines.size()) * 3.0);
+                const double step = total / static_cast<double>(lines.size());
+                for (std::size_t i = 0; i < lines.size(); ++i)
+                    segs.push_back({i * step, std::min(total, (i + 1) * step), lines[i]});
+            }
+        }
+        normalizeSegments(segs, item.duration);
+        source = QStringLiteral("USLT");
+    }
+    if (segs.empty()) {
+        QMessageBox::information(this, ui::tr("导入 MP3 内嵌歌词"), ui::tr("读取到的内嵌歌词为空或无法解析。"));
+        return;
+    }
+    if (!queue_.setTaskSegments(currentTaskId_, segs)) {
+        QMessageBox::warning(this, ui::tr("导入 MP3 内嵌歌词"), ui::tr("无法更新当前任务的歌词（任务可能正在运行）。"));
+        return;
+    }
+    lastSnapshot_ = queue_.snapshot();
+    loadTaskIntoEditor(currentTaskId_);
+    statusBar()->showMessage(ui::tr("已从 MP3 内嵌 %1 读取 %2 句歌词并载入校对（记得重新导出）").arg(source).arg(segs.size()), 5000);
+}
+
 void MainWindow::onPlayPause() {
     if (currentTaskId_ == 0) return;
     std::string path;
@@ -2016,6 +2134,7 @@ void MainWindow::dropEvent(QDropEvent *event) {
     }
     statusBar()->showMessage(ui::tr("拖入添加：%1 个音频文件%2").arg(added).arg(folders ? ui::tr("（来自 %1 个文件夹）").arg(folders) : QString()), 4000);
     applySnapshot(queue_.snapshot());
+    if (added > 0) autoStartAfterAdd();
     event->acceptProposedAction();
 }
 
@@ -2040,6 +2159,13 @@ void MainWindow::prepareScreenshotForTest() {
             const int w = wh[0].toInt(&ok1), h = wh[1].toInt(&ok2);
             if (ok1 && ok2 && w >= 860 && h >= 560) resize(w, h);
         }
+    }
+    {
+        // 测试钩子：ECHOLRC_UI_ENGINE=sherpa-onnx / faster-whisper；ECHOLRC_UI_TIER=light|balanced|high|chinese
+        const QString eng = qEnvironmentVariable("ECHOLRC_UI_ENGINE");
+        if (!eng.isEmpty() && engineCombo_) { const int i = engineCombo_->findData(eng); if (i >= 0) engineCombo_->setCurrentIndex(i); }
+        const QString tier = qEnvironmentVariable("ECHOLRC_UI_TIER");
+        if (!tier.isEmpty() && tierCombo_) { const int i = tierCombo_->findData(tier); if (i >= 0) tierCombo_->setCurrentIndex(i); }
     }
     {
         const QString proj = qEnvironmentVariable("ECHOLRC_UI_PROJECT");
@@ -2086,8 +2212,48 @@ void MainWindow::prepareScreenshotForTest() {
                     QWidget *w = dw ? dw->widget() : nullptr;
                     ts << dw->objectName() << " widget=" << (w ? w->metaObject()->className() : "null") << "\n";
                 }
+                if (engineCombo_ && modelCombo_ && tierCombo_) {
+                    ts << "MODELS engine=" << engineCombo_->currentData().toString()
+                       << " tier=" << tierCombo_->currentData().toString()
+                       << " current=" << defaultModelPath().c_str()
+                       << " compatible=" << (selectedModelCompatible() ? 1 : 0) << " count=" << modelCombo_->count() << "\n";
+                    for (int i = 0; i < modelCombo_->count(); ++i)
+                        ts << "  item[" << i << "] " << modelCombo_->itemText(i) << " data=" << modelCombo_->itemData(i).toString() << "\n";
+                    ts << "CHECK embedSylt=" << (embedSyltCheck_ ? embedSyltCheck_->isChecked() : false)
+                       << " embedUslt=" << (embedUsltCheck_ ? embedUsltCheck_->isChecked() : false)
+                       << " gpu=" << (gpuCheck_ ? gpuCheck_->isChecked() : false)
+                       << " language=" << languageCombo_->currentText() << " formats=";
+                    for (QCheckBox *c : {static_cast<QCheckBox *>(fmtLrc_), static_cast<QCheckBox *>(fmtSrt_), static_cast<QCheckBox *>(fmtVtt_), static_cast<QCheckBox *>(fmtTxt_)})
+                        ts << (c->isChecked() ? "1" : "0");
+                    ts << "\n";
+                }
             }
         });
+    }
+    // ---- v0.5.0 自动化：自动识别 / 多任务 / 重试 / 内嵌导入的端到端验证钩子（仅环境变量开启时生效）----
+    if (!qEnvironmentVariableIsEmpty("ECHOLRC_UI_ADD")) {
+        const QStringList files = qEnvironmentVariable("ECHOLRC_UI_ADD").split(';', Qt::SkipEmptyParts);
+        QTimer::singleShot(150, this, [this, files]() { addAudioPaths(files); });
+    }
+    if (!qEnvironmentVariableIsEmpty("ECHOLRC_UI_QUEUE_DUMP")) {
+        const QString dumpPath = qEnvironmentVariable("ECHOLRC_UI_QUEUE_DUMP");
+        auto *qt = new QTimer(this);
+        qt->setInterval(700);
+        connect(qt, &QTimer::timeout, this, [this, dumpPath]() {
+            const auto s = queue_.snapshot();
+            QFile f(dumpPath);
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+                QTextStream ts(&f);
+                ts << "running=" << s.running << " active=" << s.active << " pending=" << s.pending << " done=" << s.completed << " failed=" << s.failed << "\n";
+                for (const auto &t : s.tasks)
+                    ts << "state=" << int(t.state) << " progress=" << t.progress << " segs=" << t.segments.size()
+                       << " msg=" << QString::fromStdString(t.message) << " err=" << QString::fromStdString(t.error) << "\n";
+            }
+        });
+        qt->start();
+    }
+    if (const int restart = qEnvironmentVariableIntValue("ECHOLRC_UI_TEST_RESTART_MS"); restart > 0) {
+        QTimer::singleShot(restart, this, [this]() { onStart(); });
     }
     // 使用内置示例分段展示时间轴与编辑表的版式（不写任何文件）
     std::vector<Segment> demo = {

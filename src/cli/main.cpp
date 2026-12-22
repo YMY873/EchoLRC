@@ -46,10 +46,12 @@ void printUsage() {
         "识别选项:\n"
         "  --model <path>          本地模型路径（whisper.cpp 用 ggml-*.bin；sherpa-onnx 用模型目录；faster-whisper 用 CTranslate2 目录）\n"
         "  --engine <id>           whisper.cpp（内置）| sherpa-onnx（内置）| faster-whisper（内置嵌入式运行环境适配器）\n"
-        "  --language <lang>       识别语言，如 zh / en / auto（默认自动检测）\n"
+        "  --language <lang>       识别语言，如 zh / en / auto（v0.5.0 默认 zh 中文）\n"
         "  --formats <list>        输出格式：lrc,srt,vtt,txt 或 all（默认 lrc,srt,vtt,txt）\n"
         "  --out <dir>             输出目录（默认与音频同目录）\n"
-        "  --embed                 同时将同步歌词写入 MP3（USLT+SYLT，自动备份）\n"
+        "  --embed                 同时将 USLT + SYLT 歌词写入 MP3（自动备份并回读校验）\n"
+        "  --embed-uslt            仅写入无时间轴歌词 ID3v2 USLT\n"
+        "  --embed-sylt            仅写入带时间轴同步歌词 ID3v2 SYLT（v0.5.0 默认）\n"
         "  --no-backup             写入 MP3 前不备份原文件\n"
         "  --offset <seconds>      整体时间轴偏移（可正可负）\n"
         "  --translate             翻译为英文（whisper.cpp translate）\n"
@@ -66,7 +68,9 @@ void printUsage() {
 struct Args {
     std::vector<std::string> positional;
     std::string model, engine, language, formats, out, offset, maxChars, threads, prompt, ffmpeg, dir;
-    bool embed = false;
+    bool embed = false;          // --embed：同时写入 USLT 与 SYLT（兼容旧行为）
+    bool embedUslt = false;      // --embed-uslt：仅写入无时间轴歌词 USLT
+    bool embedSylt = false;      // --embed-sylt：仅写入同步歌词 SYLT
     bool backup = true;
     bool translate = false;
     bool denoise = false;
@@ -100,6 +104,8 @@ bool parseArgs(int argc, char **argv, Args *a, std::string *error) {
         else if (arg == "--ffmpeg") { if (!need(arg, &a->ffmpeg)) return false; }
         else if (arg == "--dir") { if (!need(arg, &a->dir)) return false; }
         else if (arg == "--embed") a->embed = true;
+        else if (arg == "--embed-uslt") a->embedUslt = true;
+        else if (arg == "--embed-sylt") a->embedSylt = true;
         else if (arg == "--no-backup") a->backup = false;
         else if (arg == "--translate") a->translate = true;
         else if (arg == "--denoise") a->denoise = true;
@@ -176,7 +182,8 @@ int cmdConfig(const Args &a) {
         std::cout << "配置文件: " << cfgPath << "\n"
                   << "engine=" << c.engine << "\nlanguage=" << c.language << "\nmodelDir=" << c.modelDir
                   << "\noutputDir=" << c.outputDir << "\nffmpegPath=" << c.ffmpegPath
-                  << "\nseparationCommand=" << c.separationCommand << "\nembedMp3=" << (c.embedMp3 ? "true" : "false")
+                  << "\nseparationCommand=" << c.separationCommand << "\nembedMp3=" << ((c.embedUslt || c.embedSylt) ? "true" : "false")
+                  << "\nembedUslt=" << (c.embedUslt ? "true" : "false") << "\nembedSylt=" << (c.embedSylt ? "true" : "false")
                   << "\nbackup=" << (c.backup ? "true" : "false") << "\ndenoise=" << (c.denoise ? "true" : "false")
                   << "\nnormalizeLoudness=" << (c.normalizeLoudness ? "true" : "false")
                   << "\ntranslate=" << (c.translate ? "true" : "false") << "\nuseGpu=" << (c.useGpu ? "true" : "false")
@@ -207,7 +214,9 @@ int cmdConfig(const Args &a) {
             else if (k == "ffmpegPath") c.ffmpegPath = v;
             else if (k == "separationCommand") c.separationCommand = v;
             else if (k == "formats") c.formats = splitFormats(v);
-            else if (k == "embedMp3") c.embedMp3 = (v == "true" || v == "1");
+            else if (k == "embedMp3") { c.embedUslt = c.embedSylt = (v == "true" || v == "1"); }
+            else if (k == "embedUslt") c.embedUslt = (v == "true" || v == "1");
+            else if (k == "embedSylt") c.embedSylt = (v == "true" || v == "1");
             else if (k == "backup") c.backup = (v == "true" || v == "1");
             else if (k == "denoise") c.denoise = (v == "true" || v == "1");
             else if (k == "normalizeLoudness") c.normalizeLoudness = (v == "true" || v == "1");
@@ -218,6 +227,7 @@ int cmdConfig(const Args &a) {
             else if (k == "logging") c.logging = (v == "true" || v == "1");
             else { std::cerr << "未知配置项: " << k << "\n"; return 2; }
         }
+        c.embedMp3 = c.embedUslt || c.embedSylt;
         std::string err;
         if (!saveConfig(cfgPath, c, &err)) {
             std::cerr << err << "\n";
@@ -249,11 +259,14 @@ int cmdEmbed(const Args &a) {
     LrcMetadata meta = parseLrcMetadata(lrcText);
     if (meta.title.empty()) meta.title = fs::u8path(a.positional[0]).stem().u8string();
     std::string err;
-    if (!writeMp3Lyrics(a.positional[0], segments, meta, a.backup, &err)) {
+    bool writeUslt = a.embed || a.embedUslt || (!a.embedSylt);
+    bool writeSylt = a.embed || a.embedSylt || (!a.embedUslt);
+    if (!writeMp3Lyrics(a.positional[0], segments, meta, a.backup, &err, writeUslt, writeSylt)) {
         std::cerr << "写入失败: " << err << "\n";
         return 1;
     }
-    std::cout << "已写入 MP3 ID3v2（USLT + SYLT，共 " << segments.size() << " 句）: " << a.positional[0] << "\n";
+    std::cout << "已写入并回读校验 MP3 ID3v2（" << (writeUslt ? "USLT" : "") << (writeUslt && writeSylt ? " + " : "")
+              << (writeSylt ? "SYLT" : "") << "，共 " << segments.size() << " 句）: " << a.positional[0] << "\n";
     if (a.backup) std::cout << "已保留原文件备份（*.bak）\n";
     return 0;
 }
@@ -269,7 +282,9 @@ int cmdInspect(const Args &a) {
     std::cout << "USLT: " << (lyr.hasUslt ? "有" : "无") << "\n";
     if (lyr.hasUslt) std::cout << lyr.usltText << "\n";
     std::cout << "SYLT: " << (lyr.hasSylt ? "有" : "无") << "（" << lyr.syltSegments.size() << " 句）\n";
-    for (const auto &s : lyr.syltSegments) std::cout << "  [" << s.start << " - " << s.end << "] " << s.text << "\n";
+    std::vector<Segment> syltDisplay = lyr.syltSegments;
+    normalizeSegments(syltDisplay);  // readMp3Lyrics 保留原始开始时间，显示时补 end
+    for (const auto &s : syltDisplay) std::cout << "  [" << s.start << " - " << s.end << "] " << s.text << "\n";
     return (lyr.hasUslt && lyr.hasSylt) ? 0 : 1;
 }
 
@@ -402,7 +417,9 @@ int runSingle(const std::string &audio, const Args &a, const Config &config) {
     eo.outputDir = a.out.empty() ? config.outputDir : a.out;
     if (!a.out.empty()) eo.outputDir = a.out;
     eo.formats = a.formats.empty() ? config.formats : splitFormats(a.formats);
-    eo.embedMp3 = a.embed || config.embedMp3;
+    eo.embedUslt = a.embed || a.embedUslt || config.embedUslt;
+    eo.embedSylt = a.embed || a.embedSylt || config.embedSylt;
+    eo.embedMp3 = eo.embedUslt || eo.embedSylt;
     eo.backup = a.backup && config.backup;
     eo.metadata.title = fs::u8path(audio).stem().u8string();
     ExportResult er = exportOutputs(audio, tr.segments, eo);
@@ -444,7 +461,9 @@ int runBatch(const std::string &folder, const Args &a, const Config &config) {
     qo.language = a.language.empty() ? config.language : a.language;
     qo.ffmpegPath = !a.ffmpeg.empty() ? a.ffmpeg : config.ffmpegPath;
     qo.formats = a.formats.empty() ? config.formats : splitFormats(a.formats);
-    qo.embedMp3 = a.embed || config.embedMp3;
+    qo.embedUslt = a.embed || a.embedUslt || config.embedUslt;
+    qo.embedSylt = a.embed || a.embedSylt || config.embedSylt;
+    qo.embedMp3 = qo.embedUslt || qo.embedSylt;
     qo.backup = a.backup && config.backup;
     qo.denoise = a.denoise || config.denoise;
     qo.normalizeLoudness = a.normalize || config.normalizeLoudness;

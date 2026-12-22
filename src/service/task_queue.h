@@ -22,6 +22,8 @@ struct TaskItem {
     std::string outputDir;
     std::vector<std::string> formats;
     bool embedMp3 = false;
+    bool embedUslt = false;
+    bool embedSylt = false;
     bool backup = true;
     TaskState state = TaskState::Pending;
     int progress = 0;
@@ -42,6 +44,8 @@ struct QueueOptions {
     std::string separationCommand;
     std::vector<std::string> formats = {"lrc", "srt", "vtt", "txt"};
     bool embedMp3 = false;
+    bool embedUslt = false;
+    bool embedSylt = false;
     bool backup = true;
     bool denoise = false;
     bool normalizeLoudness = false;

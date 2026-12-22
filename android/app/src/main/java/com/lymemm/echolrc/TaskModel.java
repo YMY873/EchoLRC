@@ -33,8 +33,10 @@ public class TaskModel {
     public double duration = 0;
     public String language = "";
     public String engine = "whisper.cpp";
-    public String formats = "lrc,srt,vtt,txt";
+    public String formats = "lrc,txt";
     public boolean embedMp3 = false;
+    public boolean embedUslt = false;   // v0.5.0：USLT（纯文本歌词）
+    public boolean embedSylt = false;   // v0.5.0：SYLT（带时间轴同步歌词）
     public boolean backup = true;
     public String mp3Path = "";
     public String mp3Uri = "";
@@ -49,7 +51,8 @@ public class TaskModel {
                     .put("outputDir", outputDir).put("state", state).put("progress", progress).put("message", message)
                     .put("error", error).put("lrcText", lrcText).put("title", title).put("duration", duration)
                     .put("language", language).put("engine", engine).put("formats", formats)
-                    .put("embedMp3", embedMp3).put("backup", backup).put("mp3Path", mp3Path).put("mp3Uri", mp3Uri)
+                    .put("embedMp3", embedMp3).put("embedUslt", embedUslt).put("embedSylt", embedSylt)
+                    .put("backup", backup).put("mp3Path", mp3Path).put("mp3Uri", mp3Uri)
                     .put("embedResult", embedResult).put("isMp3", isMp3);
         } catch (Exception ignored) {
         }
@@ -78,8 +81,10 @@ public class TaskModel {
         t.duration = o.optDouble("duration");
         t.language = o.optString("language");
         t.engine = o.optString("engine", "whisper.cpp");
-        t.formats = o.optString("formats", "lrc,srt,vtt,txt");
+        t.formats = o.optString("formats", "lrc,txt");
         t.embedMp3 = o.optBoolean("embedMp3");
+        t.embedUslt = o.optBoolean("embedUslt", false);
+        t.embedSylt = o.optBoolean("embedSylt", t.embedMp3);  // 旧任务只有 embedMp3 时迁移为仅 SYLT
         t.backup = o.optBoolean("backup", true);
         t.mp3Path = o.optString("mp3Path");
         t.mp3Uri = o.optString("mp3Uri");

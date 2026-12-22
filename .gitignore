@@ -36,5 +36,4 @@ __pycache__/
 
 /dist-win/
 /third_party/ffmpeg-android/lib/libffmpeg-unstripped.so
-/resources/windows/app.res
 

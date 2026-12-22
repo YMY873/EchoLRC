@@ -106,8 +106,6 @@ QComboBox QAbstractItemView::item:hover { background: $Hover; }
 QComboBox QAbstractItemView::item:selected { background: $Selection; color: $Text; }
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 20px; background: transparent; border: none; margin-right: 2px; }
 QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: $Hover; border-radius: 3px; }
-QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: none; width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-bottom: 4px solid $TextMuted; }
-QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: none; width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid $TextMuted; }
 QCheckBox { spacing: 6px; color: $Text; padding: 2px 0; }
 QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid $CheckIndicatorBorder; background: $CheckIndicatorBg; }
 QCheckBox::indicator:hover { border-color: $Accent; }

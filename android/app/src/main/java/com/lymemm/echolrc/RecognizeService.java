@@ -51,8 +51,10 @@ public class RecognizeService extends Service {
         public int maxChars = 0;
         public double offset = 0;
         public boolean embedMp3 = false;
+        public boolean embedUslt = false;
+        public boolean embedSylt = true;   // v0.5.0 默认勾选 SYLT
         public boolean backup = true;
-        public String formats = "lrc,srt,vtt,txt";
+        public String formats = "lrc,txt";
     }
 
     public static void setOptions(TaskOptions o) {
@@ -71,6 +73,8 @@ public class RecognizeService extends Service {
             c.maxChars = options.maxChars;
             c.offset = options.offset;
             c.embedMp3 = options.embedMp3;
+            c.embedUslt = options.embedUslt;
+            c.embedSylt = options.embedSylt;
             c.backup = options.backup;
             c.formats = options.formats;
             return c;
@@ -110,6 +114,8 @@ public class RecognizeService extends Service {
             t.message = "等待识别";
             t.formats = options.formats;
             t.embedMp3 = options.embedMp3;
+            t.embedUslt = options.embedUslt;
+            t.embedSylt = options.embedSylt;
             t.backup = options.backup;
             t.language = options.language;
             t.isMp3 = t.displayName.toLowerCase().endsWith(".mp3");
@@ -171,6 +177,27 @@ public class RecognizeService extends Service {
         broadcast(ctx);
     }
 
+    /** v0.5.0：把所有失败/取消的任务重新置为待处理（用户点击“开始识别”时调用）。 */
+    public static void retryFailed(Context ctx) {
+        ensureLoaded(ctx);
+        boolean changed = false;
+        synchronized (GLOBAL) {
+            for (TaskModel t : tasks) {
+                synchronized (t.lock) {
+                    if (TaskModel.STATE_FAILED.equals(t.state) || TaskModel.STATE_CANCELLED.equals(t.state)) {
+                        t.state = TaskModel.STATE_PENDING;
+                        t.error = "";
+                        t.progress = 0;
+                        t.message = "等待重试";
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) persistLocked(ctx);
+        }
+        if (changed) broadcast(ctx);
+    }
+
     public static boolean removeTask(Context ctx, long id) {
         ensureLoaded(ctx);
         boolean changed = false;
@@ -215,6 +242,8 @@ public class RecognizeService extends Service {
                     t.engine = src.engine;
                     t.formats = src.formats;
                     t.embedMp3 = src.embedMp3;
+                    t.embedUslt = src.embedUslt;
+                    t.embedSylt = src.embedSylt;
                     t.backup = src.backup;
                     t.mp3Path = src.mp3Path;
                     t.mp3Uri = src.mp3Uri;
@@ -258,10 +287,11 @@ public class RecognizeService extends Service {
         JSONObject result = NativeCore.parseJson(NativeCore.exportFormats(lrcText, t.title, t.outputDir, o.formats, 0));
         boolean ok = result.optBoolean("ok", false);
         String embedError = "";
-        if (ok && o.embedMp3 && t.isMp3) {
+        final boolean embedAny = o.embedUslt || o.embedSylt;
+        if (ok && embedAny && t.isMp3) {
             String mp3 = t.mp3Path;
             if (mp3 != null && !mp3.isEmpty()) {
-                JSONObject r = NativeCore.parseJson(NativeCore.writeMp3Lyrics(mp3, lrcText, o.backup));
+                JSONObject r = NativeCore.parseJson(NativeCore.writeMp3LyricsEx(mp3, lrcText, o.backup, o.embedUslt, o.embedSylt));
                 if (r.optBoolean("ok", false)) embedError = "";
                 else { embedError = r.optString("error", "未知错误"); ok = false; }
             }
@@ -270,7 +300,9 @@ public class RecognizeService extends Service {
             t.lrcText = lrcText;
             t.title = firstTitle(lrcText, t.title);
             t.formats = o.formats;
-            t.embedMp3 = o.embedMp3;
+            t.embedMp3 = embedAny;
+            t.embedUslt = o.embedUslt;
+            t.embedSylt = o.embedSylt;
             t.backup = o.backup;
             t.embedResult = embedError;
         }
@@ -501,7 +533,9 @@ public class RecognizeService extends Service {
         task.engine = r.optString("engine", "whisper.cpp");
         task.lrcText = LrcUtils.toLrc(segs, task.title);
         task.formats = opts.formats;
-        task.embedMp3 = opts.embedMp3;
+        task.embedMp3 = opts.embedUslt || opts.embedSylt;
+        task.embedUslt = opts.embedUslt;
+        task.embedSylt = opts.embedSylt;
         task.backup = opts.backup;
         synchronized (task.lock) {
             task.state = TaskModel.STATE_DONE;
@@ -516,12 +550,13 @@ public class RecognizeService extends Service {
             return;
         }
         task.embedResult = "";
-        if (opts.embedMp3) {
+        if (opts.embedUslt || opts.embedSylt) {
             if (task.isMp3 && task.mp3Path != null && !task.mp3Path.isEmpty()) {
-                setProgress(task, 96, "写入 MP3 ID3v2 歌词标签（USLT+SYLT）…");
-                JSONObject emb = NativeCore.parseJson(NativeCore.writeMp3Lyrics(task.mp3Path, task.lrcText, opts.backup));
+                String tags = (opts.embedUslt ? "USLT" : "") + (opts.embedUslt && opts.embedSylt ? "+" : "") + (opts.embedSylt ? "SYLT" : "");
+                setProgress(task, 96, "写入 MP3 ID3v2 歌词标签（" + tags + "）…");
+                JSONObject emb = NativeCore.parseJson(NativeCore.writeMp3LyricsEx(task.mp3Path, task.lrcText, opts.backup, opts.embedUslt, opts.embedSylt));
                 if (emb.optBoolean("ok", false)) {
-                    task.embedResult = "MP3 内嵌歌词：已写入 USLT+SYLT（私有目录副本；点击“导出到文件夹”可保存带标签的 MP3）";
+                    task.embedResult = "MP3 内嵌歌词：已写入 " + tags + "（私有目录副本；点击“导出到文件夹”可保存带标签的 MP3）";
                 } else {
                     task.embedResult = "MP3 内嵌失败：" + emb.optString("error", "");
                 }

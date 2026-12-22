@@ -301,12 +301,23 @@
 
                     <CheckBox
                         android:id="@+id/checkEmbed"
+                        android:checked="true"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_gravity="bottom"
                         android:layout_marginBottom="8dp"
                         android:minHeight="36dp"
                         android:text="@string/embed_mp3_short"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <CheckBox
+                        android:id="@+id/checkUslt"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:minHeight="36dp"
+                        android:text="@string/embed_uslt_short"
                         android:textColor="@color/text_primary"
                         android:textSize="12sp" />
                 </LinearLayout>

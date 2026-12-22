@@ -144,9 +144,12 @@ ModelInfo classifyModel(const std::string &path) {
                 info.tier = "high";
                 info.note = "faster-whisper large 系列（CTranslate2），桌面高配设备专用。";
                 info.mobileFriendly = false;
-            } else if (combined.find("medium") != std::string::npos) {
+            } else if (combined.find("medium") != std::string::npos || combined.find("small") != std::string::npos) {
                 info.tier = "balanced";
-                info.note = "faster-whisper medium（CTranslate2），均衡识别。";
+                info.note = "faster-whisper small / medium（CTranslate2），均衡主力识别。";
+            } else if (combined.find("base") != std::string::npos || combined.find("tiny") != std::string::npos) {
+                info.tier = "light";
+                info.note = "faster-whisper tiny / base（CTranslate2），轻量级。";
             } else {
                 info.tier = "light";
                 info.note = "faster-whisper（CTranslate2）本地模型目录。";
@@ -224,9 +227,9 @@ ModelInfo classifyModel(const std::string &path) {
 
 std::string tierLabel(const std::string &tier) {
     if (tier == "light") return "轻量级";
-    if (tier == "balanced") return "均衡级";
-    if (tier == "high") return "高精度级";
-    if (tier == "chinese") return "中文专属";
+    if (tier == "balanced") return "均衡主力";
+    if (tier == "high") return "高精度";
+    if (tier == "chinese") return "中文优化";
     return "其他";
 }
 
@@ -519,16 +522,36 @@ Config loadConfig(const std::string &path, std::string *error) {
         if (j.contains("ffmpegPath") && j["ffmpegPath"].is_string()) config.ffmpegPath = j["ffmpegPath"].get<std::string>();
         if (j.contains("separationCommand") && j["separationCommand"].is_string())
             config.separationCommand = j["separationCommand"].get<std::string>();
-        if (j.contains("embedMp3")) config.embedMp3 = j.value("embedMp3", false);
+        const int rev = j.value("defaultsRevision", 1);
+        const bool legacyEembed = j.contains("embedMp3") ? j.value("embedMp3", false) : config.embedMp3;
+        config.embedMp3 = legacyEembed;
+        if (j.contains("embedUslt")) config.embedUslt = j.value("embedUslt", false);
+        if (j.contains("embedSylt")) config.embedSylt = j.value("embedSylt", false);
+        else config.embedSylt = legacyEembed;  // 旧单开关 true → 迁移为 SYLT（v0.5.0 默认项）
         if (j.contains("backup")) config.backup = j.value("backup", true);
         if (j.contains("denoise")) config.denoise = j.value("denoise", false);
         if (j.contains("normalizeLoudness")) config.normalizeLoudness = j.value("normalizeLoudness", false);
         if (j.contains("translate")) config.translate = j.value("translate", false);
-        if (j.contains("useGpu")) config.useGpu = j.value("useGpu", false);
+        if (j.contains("useGpu")) config.useGpu = j.value("useGpu", true);
         if (j.contains("threads")) config.threads = j.value("threads", 0);
         if (j.contains("offsetSeconds")) config.offsetSeconds = j.value("offsetSeconds", 0.0);
         if (j.contains("maxSegmentChars")) config.maxSegmentChars = j.value("maxSegmentChars", 0);
         if (j.contains("logging")) config.logging = j.value("logging", false);
+        config.defaultsRevision = std::max(rev, 1);
+        if (rev < 2) {
+            // v0.5.0 新默认值迁移（旧配置首次加载）：中文 / LRC+TXT / GPU 加速 / 默认 SYLT
+            if (config.language.empty() || config.language == "auto") config.language = "zh";
+            if (config.formats == std::vector<std::string>{"lrc", "srt", "vtt", "txt"}) config.formats = {"lrc", "txt"};
+            config.useGpu = true;
+            config.embedSylt = true;
+            config.embedUslt = false;
+            config.embedMp3 = true;
+            // 降噪/响度归一化已从桌面界面移除：升级配置时一并关闭，避免用户无法在界面里关闭它们
+            config.denoise = false;
+            config.normalizeLoudness = false;
+            config.defaultsRevision = 2;
+        }
+        config.embedMp3 = config.embedUslt || config.embedSylt;
     } catch (const std::exception &ex) {
         if (error) *error = std::string("配置文件解析失败: ") + ex.what();
     }
@@ -544,7 +567,10 @@ bool saveConfig(const std::string &path, const Config &config, std::string *erro
     j["formats"] = config.formats;
     j["ffmpegPath"] = config.ffmpegPath;
     j["separationCommand"] = config.separationCommand;
-    j["embedMp3"] = config.embedMp3;
+    j["embedMp3"] = config.embedUslt || config.embedSylt;
+    j["embedUslt"] = config.embedUslt;
+    j["embedSylt"] = config.embedSylt;
+    j["defaultsRevision"] = 2;
     j["backup"] = config.backup;
     j["denoise"] = config.denoise;
     j["normalizeLoudness"] = config.normalizeLoudness;

@@ -23,7 +23,8 @@
     <string name="label_model">Local model</string>
     <string name="label_language">Spoken language</string>
     <string name="label_formats">Export formats</string>
-    <string name="embed_mp3_short">Embed lyrics in MP3</string>
+    <string name="embed_uslt_short">Embed plain lyrics (USLT)</string>
+    <string name="embed_mp3_short">Embed synchronised lyrics (SYLT, default)</string>
     <string name="model_hint_placeholder">Models are stored in the app-private folder. Import ggml-*.bin, ONNX models or a model-pack ZIP with “Import model”.</string>
     <string name="device_advice_placeholder">Device advice: tiny / base are suitable for phones; large series are not recommended.</string>
 
@@ -71,6 +72,7 @@
 
     <string name="dialog_export_title">Export to folder</string>
     <string name="export_working">Exporting to the selected folder…</string>
+    <string name="format_lrc_txt">LRC + TXT (default)</string>
     <string name="format_all">All (LRC+SRT+VTT+TXT)</string>
     <string name="format_lrc">LRC only</string>
     <string name="format_lrc_srt">LRC + SRT</string>

@@ -10,7 +10,7 @@
 
 namespace echolrc {
 
-inline constexpr const char *kVersion = "0.4.1";
+inline constexpr const char *kVersion = "0.5.0";
 inline constexpr const char *kAppName = "EchoLRC";
 
 // ---------------------------------------------------------------- 基础结构
@@ -108,22 +108,25 @@ DeviceRecommendation recommendForDevice();
 // ---------------------------------------------------------------- 配置
 struct Config {
     std::string engine = "whisper.cpp";
-    std::string language = "auto";
+    std::string language = "zh";                 // v0.5.0 默认中文（旧配置缺省 "auto" 在首次升级时迁移为 zh）
     std::string modelDir;
     std::string outputDir;
-    std::vector<std::string> formats = {"lrc", "srt", "vtt", "txt"};
+    std::vector<std::string> formats = {"lrc", "txt"};  // v0.5.0 默认勾选 LRC + TXT
     std::string ffmpegPath;
     std::string separationCommand;
-    bool embedMp3 = false;
+    bool embedMp3 = true;         // 兼容旧配置：任意一种内嵌开启即为 true；新代码分别使用 embedUslt / embedSylt
+    bool embedUslt = false;       // ID3v2 USLT：无时间轴的纯文本歌词
+    bool embedSylt = true;        // ID3v2 SYLT：带时间轴的同步歌词（v0.5.0 默认勾选）
     bool backup = true;
-    bool denoise = false;
-    bool normalizeLoudness = false;
+    bool denoise = false;          // 保留字段兼容旧配置/CLI；桌面界面自 v0.5.0 不再提供该选项
+    bool normalizeLoudness = false; // 同上
     bool translate = false;
-    bool useGpu = false;
+    bool useGpu = true;           // v0.5.0 默认勾选 GPU 加速（仅 whisper.cpp 生效）
     int threads = 0;
     double offsetSeconds = 0.0;
     int maxSegmentChars = 0;
     bool logging = false;      // 本地日志，默认关闭；在设置中显式开启后才写入日志文件
+    int defaultsRevision = 2;  // 2 = v0.5.0 新默认值；旧配置(缺失/1)首次加载时自动迁移
 };
 std::string defaultConfigPath();
 Config loadConfig(const std::string &path, std::string *error = nullptr);
@@ -193,16 +196,21 @@ struct EmbeddedLyrics {
     std::vector<Segment> syltSegments;
 };
 
-// 写入 ID3v2 USLT（无时间轴歌词）+ SYLT（同步歌词）。成功返回 true。
+// 写入 ID3v2 歌词：writeUslt=无时间轴歌词(USLT)，writeSylt=同步歌词(SYLT)。
+// v0.5.0 起写入后会回读校验（USLT 文本一致 / SYLT 时间与文本一致），失败自动重试最多 3 次，
+// 仍失败时 error 为："往 <文件> 文件中导入歌词失败，原因：“<原因>”"。
 bool writeMp3Lyrics(const std::string &mp3Path, const std::vector<Segment> &segments, const LrcMetadata &meta,
-                    bool backup = true, std::string *error = nullptr);
+                    bool backup = true, std::string *error = nullptr,
+                    bool writeUslt = true, bool writeSylt = true);
 EmbeddedLyrics readMp3Lyrics(const std::string &mp3Path, std::string *error = nullptr);
 
 // ---------------------------------------------------------------- 导出文件
 struct ExportOptions {
     std::string outputDir;                      // 空则输出到音频同目录
-    std::vector<std::string> formats = {"lrc", "srt", "vtt", "txt"};
-    bool embedMp3 = false;
+    std::vector<std::string> formats = {"lrc", "txt"};
+    bool embedMp3 = false;                      // 兼容旧调用：embedUslt/embedSylt 都未开启且此标记为 true 时视为两者都写
+    bool embedUslt = false;                     // 仅写 ID3v2 USLT（无时间轴歌词）
+    bool embedSylt = false;                     // 仅写 ID3v2 SYLT（同步歌词）
     bool backup = true;
     std::string baseName;                       // 空则使用音频文件主名
     LrcMetadata metadata;

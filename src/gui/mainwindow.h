@@ -76,6 +76,7 @@ private slots:
     void onPanelToggle(int index, bool visible);
     void resetLayout();
     void refreshModels();
+    void onTierChanged();
 
 private:
     void buildUi();
@@ -103,6 +104,12 @@ private:
     std::string defaultModelPath() const;
     QString defaultModelForEngine(echolrc::Engine eng) const;
     echolrc::Engine selectedEngine() const;
+    void rebuildModelCombo(bool keepSelection);
+    bool selectedModelCompatible() const;
+    void importEmbeddedLyrics();
+    void autoStartAfterAdd();
+    void updateOffsetRowHeights();
+
     void applyTheme(const QString &theme);
     void setUiLanguage(const QString &lang);
     void saveCurrentConfig();
@@ -129,6 +136,7 @@ private:
     QSlider *positionSlider_ = nullptr;
     AppComboBox *engineCombo_ = nullptr;
     AppComboBox *modelCombo_ = nullptr;
+    AppComboBox *tierCombo_ = nullptr;
     AppComboBox *languageCombo_ = nullptr;
     QLabel *engineHint_ = nullptr;
     QLabel *recommendLabel_ = nullptr;
@@ -152,6 +160,7 @@ private:
     QGridLayout *settingsGrid_ = nullptr;
     QWidget *engineLabel_ = nullptr;
     QWidget *modelLabel_ = nullptr;
+    QWidget *tierLabel_ = nullptr;
     QWidget *languageLabel_ = nullptr;
     QWidget *threadsLabel_ = nullptr;
     QWidget *recommendRow_ = nullptr;
@@ -173,10 +182,9 @@ private:
     AppCheckBox *fmtSrt_ = nullptr;
     AppCheckBox *fmtVtt_ = nullptr;
     AppCheckBox *fmtTxt_ = nullptr;
-    AppCheckBox *embedCheck_ = nullptr;
+    AppCheckBox *embedSyltCheck_ = nullptr;
+    AppCheckBox *embedUsltCheck_ = nullptr;
     AppCheckBox *backupCheck_ = nullptr;
-    AppCheckBox *denoiseCheck_ = nullptr;
-    AppCheckBox *normalizeCheck_ = nullptr;
     AppCheckBox *gpuCheck_ = nullptr;
     AppCheckBox *translateCheck_ = nullptr;
 
@@ -190,4 +198,10 @@ private:
     std::unique_ptr<QAudioOutput> audioOutput_;
     QTimer *layoutSaveTimer_ = nullptr;
     QString playingPath_;
+    // 编辑器刷新签名：仅在任务状态/句数/时长/错误信息变化时重建表格，避免进度刷新导致大量 UI 重建
+    uint64_t editorSnapshotTaskId_ = 0;
+    int editorSnapshotState_ = -1;
+    int editorSnapshotSegments_ = -1;
+    double editorSnapshotDuration_ = -1.0;
+    QString editorSnapshotError_;
 };

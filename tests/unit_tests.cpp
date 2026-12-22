@@ -176,7 +176,10 @@ void testModels() {
     CHECK(cn.tier == "chinese");
     CHECK(cn.family == "sherpa-onnx");
     CHECK(classifyModel("ggml-base.bin").tier == "light");
-    CHECK(tierLabel("balanced") == "均衡级");
+    CHECK(tierLabel("balanced") == "均衡主力");
+    CHECK(tierLabel("high") == "高精度");
+    CHECK(tierLabel("chinese") == "中文优化");
+    CHECK(tierLabel("light") == "轻量级");
     auto rec = recommendForDevice();
     CHECK(!rec.suggestedTiers.empty());
     CHECK(!rec.tierHint.empty());
