@@ -73,7 +73,7 @@ private:
         if (!object_) return false;
         JNIEnv *env = nullptr;
         bool detach = vm_->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_EDETACHED;
-        if (detach && vm_->functions->AttachCurrentThread(vm_, reinterpret_cast<void **>(&env), nullptr) != JNI_OK)
+        if (detach && vm_->AttachCurrentThread(&env, nullptr) != JNI_OK)
             return false;
         if (!env) return false;
         const bool result = fn(env, object_, method_);
