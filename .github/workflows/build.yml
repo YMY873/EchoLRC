@@ -67,23 +67,35 @@ jobs:
           cmake -S . -B build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/mingw_64 -DECHOLRC_BUILD_TESTS=OFF
           cmake --build build-gui --target echolrc-gui echolrc-cli -j 8
       - name: 暂存 + windeployqt
+        id: windows_stage
         shell: pwsh
         run: |
           $stage = "dist-win\EchoLRC"; New-Item -ItemType Directory -Force $stage,"$stage\models" | Out-Null
           Copy-Item build-gui\src\gui\echolrc-gui.exe "$stage\EchoLRC.exe"
           Copy-Item build-gui\echolrc-cli.exe "$stage\echolrc-cli.exe"
           & C:\Qt\6.8.3\mingw_64\bin\windeployqt.exe --release --no-translations "$stage\EchoLRC.exe"
+          if ($LASTEXITCODE) { throw "windeployqt 失败" }
+          # windeployqt 默认只复制 qwindows.dll；离屏截图另需 offscreen 插件。
+          Copy-Item C:\Qt\6.8.3\mingw_64\plugins\platforms\qoffscreen.dll "$stage\platforms\"
           # echolrc-cli.exe 是纯 C++ 控制台程序（不链接 Qt），不能交给 windeployqt 处理
           Copy-Item C:\Qt\Tools\mingw1310_64\bin\libgcc_s_seh-1.dll,C:\Qt\Tools\mingw1310_64\bin\libstdc++-6.dll,C:\Qt\Tools\mingw1310_64\bin\libwinpthread-1.dll $stage
           Copy-Item resources\models\* "$stage\models\"
           Copy-Item README.md,README.zh-CN.md,LICENSE,THIRD_PARTY_NOTICES.md $stage
           & "$stage\echolrc-cli.exe" --version
           if ($LASTEXITCODE) { throw "CLI staging 启动失败" }
+      - name: Windows 便携版 GUI 离屏冒烟
+        shell: pwsh
+        run: |
+          $stage = (Resolve-Path 'dist-win/EchoLRC').Path
+          $shot = Join-Path (Resolve-Path 'dist-win').Path 'echolrc-windows-ci.png'
+          $stderr = Join-Path $env:RUNNER_TEMP 'echolrc-gui-stderr.txt'
           $env:QT_QPA_PLATFORM = 'offscreen'
-          $gui = Start-Process -FilePath "$stage\EchoLRC.exe" -ArgumentList '--screenshot','dist-win\echolrc-windows-ci.png' -WindowStyle Hidden -PassThru
-          if (!$gui.WaitForExit(30000)) { $gui.Kill(); throw "GUI staging 冒烟超时" }
-          if ($gui.ExitCode -or !(Test-Path 'dist-win\echolrc-windows-ci.png')) { throw "GUI staging 冒烟失败" }
+          $env:QT_DEBUG_PLUGINS = '1'
+          $gui = Start-Process -FilePath "$stage\EchoLRC.exe" -ArgumentList '--screenshot',('"' + $shot + '"') -WorkingDirectory $stage -RedirectStandardError $stderr -WindowStyle Hidden -PassThru
+          if (!$gui.WaitForExit(30000)) { $gui.Kill(); Get-Content $stderr; throw "GUI staging 冒烟超时" }
+          if ($gui.ExitCode -or !(Test-Path -LiteralPath $shot)) { Get-Content $stderr; throw "GUI staging 冒烟失败" }
       - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.windows_stage.outcome == 'success' }}
         with:
           name: echolrc-windows-portable-ci
           if-no-files-found: error
